@@ -5,10 +5,10 @@ src-tauri/target/
 src-tauri/gen/
 src-tauri/resources/Fonts/
 native/vision-helper/.build/
-background/
-icon/
-icon2/
-spon/
+/background/
+/icon/
+/icon2/
+/spon/
 .DS_Store
 *.dmg
 *.zip
