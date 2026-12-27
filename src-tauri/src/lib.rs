@@ -37,7 +37,7 @@ fn open_user_guide_window(app_handle: &tauri::AppHandle) {
         return;
     }
 
-    let _ = WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app_handle,
         "guide",
         WebviewUrl::App("index.html?view=guide".into()),
@@ -46,13 +46,38 @@ fn open_user_guide_window(app_handle: &tauri::AppHandle) {
     .inner_size(1140.0, 780.0)
     .min_inner_size(560.0, 520.0)
     .resizable(true)
-    .center()
-    .build();
+    .center();
+
+    #[cfg(target_os = "windows")]
+    let builder = builder.decorations(false);
+
+    let _ = builder.build();
 }
 
 #[tauri::command]
 fn open_user_guide(app: tauri::AppHandle) {
     open_user_guide_window(&app);
+}
+
+#[tauri::command]
+fn open_external_link(url: String) {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        open_external_url(&url);
+    }
+}
+
+#[tauri::command]
+fn set_window_theme(app: tauri::AppHandle, theme: String) {
+    let target_theme = if theme == "light" {
+        Some(tauri::Theme::Light)
+    } else {
+        Some(tauri::Theme::Dark)
+    };
+    for label in ["main", "guide"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.set_theme(target_theme);
+        }
+    }
 }
 
 #[tauri::command]
@@ -75,7 +100,7 @@ pub fn run() {
             let sponsor_item = MenuItemBuilder::with_id("menu_sponsor", "개발자 후원하기")
                 .build(app)?;
 
-            let app_submenu = SubmenuBuilder::new(app, "ArtMaru")
+            let app_submenu = SubmenuBuilder::new(app, "아트마루")
                 .about(None)
                 .separator()
                 .item(&privacy_item)
@@ -128,7 +153,16 @@ pub fn run() {
                 .item(&help_submenu)
                 .build()?;
 
+            #[cfg(not(target_os = "windows"))]
             app.set_menu(menu)?;
+
+            #[cfg(target_os = "windows")]
+            {
+                let _ = menu;
+                if let Some(main_win) = app.get_webview_window("main") {
+                    let _ = main_win.set_decorations(false);
+                }
+            }
 
             app.on_menu_event(|app_handle, event| {
                 match event.id().as_ref() {
@@ -188,6 +222,8 @@ pub fn run() {
             export::reveal_in_folder,
             export::read_file_as_data_url,
             open_user_guide,
+            open_external_link,
+            set_window_theme,
             exit_app,
         ])
         .run(tauri::generate_context!())

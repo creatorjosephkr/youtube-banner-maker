@@ -65,6 +65,7 @@ import { UnsavedConfirmModal } from './components/UnsavedConfirmModal';
 import { SponsorModal } from './components/SponsorModal';
 import { PrivacyModal } from './components/PrivacyModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { WindowsTitleBar } from './components/WindowsTitleBar';
 import { ShapeCreateModal } from './components/ShapeCreateModal';
 import { SampleBgModal } from './components/SampleBgModal';
 
@@ -241,9 +242,14 @@ export default function App() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Apply theme attribute to document root
+  // Apply theme attribute to document root and sync native window theme
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
+    if (isTauri()) {
+      import('@tauri-apps/api/core')
+        .then(({ invoke }) => invoke('set_window_theme', { theme: settings.theme }))
+        .catch(() => {});
+    }
   }, [settings.theme]);
 
   // Fit zoom helper
@@ -949,6 +955,17 @@ export default function App() {
         runWithUnsavedCheck(handleOpenProject);
         return;
       }
+      if (e.key === 'F1') {
+        e.preventDefault();
+        if (isTauri()) {
+          import('@tauri-apps/api/core')
+            .then(({ invoke }) => invoke('open_user_guide'))
+            .catch(() => {});
+        } else {
+          window.open('?view=guide', '_blank', 'width=1140,height=780');
+        }
+        return;
+      }
       if (mod && (e.key === '/' || e.code === 'Slash')) {
         if (isTextEditable) return;
         e.preventDefault();
@@ -1585,6 +1602,30 @@ export default function App() {
           e.target.value = '';
         }}
       />
+
+      {platformInfo.os === 'windows' && (
+        <WindowsTitleBar
+          docName={doc.name}
+          dirty={dirty}
+          canUndo={history.length > 0}
+          canRedo={future.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onOpenPrivacy={() => setPrivacyOpen(true)}
+          onOpenSponsor={() => setSponsorOpen(true)}
+          onOpenUserGuide={() => {
+            if (isTauri()) {
+              import('@tauri-apps/api/core')
+                .then(({ invoke }) => invoke('open_user_guide'))
+                .catch(() => {});
+            } else {
+              window.open('?view=guide', '_blank', 'width=1140,height=780');
+            }
+          }}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          onQuitApp={() => setQuitConfirmOpen(true)}
+        />
+      )}
 
       <TopToolbar
         docName={doc.name}

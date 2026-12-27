@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BookOpen,
   ChevronRight,
+  Copy,
   Download,
   Home,
   Image as ImageIcon,
@@ -12,6 +13,7 @@ import {
   Layers,
   Lightbulb,
   Menu,
+  Minus,
   Moon,
   Palette,
   PenTool,
@@ -21,13 +23,14 @@ import {
   Search,
   Shield,
   Sparkles,
+  Square,
   Sun,
   Type,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import appIcon from '../assets/app-icon.png';
-import { isTauri, loadSettings } from '../services/tauriBridge';
+import { getPlatformInfo, isTauri, loadSettings } from '../services/tauriBridge';
 import { GUIDE_CHAPTERS, QUICKSTART_STEPS, type GuideChapter } from './guideData';
 import { SafeZoneInteractiveDiagram, WorkspaceInteractiveDiagram } from './GuideDiagrams';
 import './guide.css';
@@ -60,6 +63,8 @@ export const UserGuideApp: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [isWindows, setIsWindows] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
 
   const mainRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -88,10 +93,20 @@ export const UserGuideApp: React.FC = () => {
         if (s.language === 'ko' || s.language === 'en') setLang(s.language);
       })
       .catch(() => {});
+    getPlatformInfo()
+      .then((info) => {
+        if (info.os === 'windows') setIsWindows(true);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    if (isTauri()) {
+      import('@tauri-apps/api/core')
+        .then(({ invoke }) => invoke('set_window_theme', { theme }))
+        .catch(() => {});
+    }
   }, [theme]);
 
   useEffect(() => {
@@ -243,7 +258,7 @@ export const UserGuideApp: React.FC = () => {
   return (
     <div className="guide-root">
       {/* Top Navigation Bar */}
-      <header className="guide-header">
+      <header className="guide-header" data-tauri-drag-region={isWindows ? '' : undefined}>
         <div className="guide-header-left">
           <button
             type="button"
@@ -333,6 +348,50 @@ export const UserGuideApp: React.FC = () => {
           >
             {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
           </button>
+          {isWindows && isTauri() && (
+            <div className="win-titlebar-controls" style={{ marginLeft: 4 }}>
+              <button
+                type="button"
+                className="win-ctrl-btn"
+                onClick={() =>
+                  import('@tauri-apps/api/window')
+                    .then(({ getCurrentWindow }) => getCurrentWindow().minimize())
+                    .catch(() => {})
+                }
+                title={tr('최소화', 'Minimize')}
+              >
+                <Minus size={13} />
+              </button>
+              <button
+                type="button"
+                className="win-ctrl-btn"
+                onClick={() =>
+                  import('@tauri-apps/api/window')
+                    .then(async ({ getCurrentWindow }) => {
+                      const w = getCurrentWindow();
+                      await w.toggleMaximize();
+                      setIsMaximized(await w.isMaximized());
+                    })
+                    .catch(() => {})
+                }
+                title={isMaximized ? tr('복원', 'Restore') : tr('최대화', 'Maximize')}
+              >
+                {isMaximized ? <Copy size={11} /> : <Square size={11} />}
+              </button>
+              <button
+                type="button"
+                className="win-ctrl-btn win-ctrl-close"
+                onClick={() =>
+                  import('@tauri-apps/api/window')
+                    .then(({ getCurrentWindow }) => getCurrentWindow().close())
+                    .catch(() => {})
+                }
+                title={tr('닫기', 'Close')}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 

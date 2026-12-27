@@ -74,7 +74,8 @@
         "displayLanguageSelector": false,
         "installerIcon": "../assets/AppIcon.ico",
         "headerImage": "../assets/installer/nsis-header.bmp",
-        "sidebarImage": "../assets/installer/nsis-sidebar.bmp"
+        "sidebarImage": "../assets/installer/nsis-sidebar.bmp",
+        "installerHooks": "nsis/hooks.nsh"
       }
     }
   }
