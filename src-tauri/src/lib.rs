@@ -1,0 +1,195 @@
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+mod bg_remove;
+mod clipart;
+mod export;
+mod fonts;
+mod onnx_bg;
+mod project;
+mod settings;
+
+const BLOG_URL: &str = "https://blog.naver.com/josephk1010";
+const GITHUB_URL: &str = "https://github.com/creatorjosephkr/youtube-banner-maker";
+
+fn open_external_url(url: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+fn open_user_guide_window(app_handle: &tauri::AppHandle) {
+    if let Some(win) = app_handle.get_webview_window("guide") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return;
+    }
+
+    let _ = WebviewWindowBuilder::new(
+        app_handle,
+        "guide",
+        WebviewUrl::App("index.html?view=guide".into()),
+    )
+    .title("아트마루 (ArtMaru) — 기본 사용방법")
+    .inner_size(1140.0, 780.0)
+    .min_inner_size(560.0, 520.0)
+    .resizable(true)
+    .center()
+    .build();
+}
+
+#[tauri::command]
+fn open_user_guide(app: tauri::AppHandle) {
+    open_user_guide_window(&app);
+}
+
+#[tauri::command]
+fn exit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .setup(|app| {
+            let privacy_item = MenuItemBuilder::with_id("menu_privacy", "개인정보처리방침")
+                .build(app)?;
+            let blog_item = MenuItemBuilder::with_id("menu_blog", "개발자 블로그")
+                .build(app)?;
+            let github_item = MenuItemBuilder::with_id("menu_github", "개발자 GitHub 저장소")
+                .build(app)?;
+            let sponsor_item = MenuItemBuilder::with_id("menu_sponsor", "개발자 후원하기")
+                .build(app)?;
+
+            let app_submenu = SubmenuBuilder::new(app, "ArtMaru")
+                .about(None)
+                .separator()
+                .item(&privacy_item)
+                .item(&blog_item)
+                .item(&github_item)
+                .item(&PredefinedMenuItem::separator(app)?)
+                .item(&sponsor_item)
+                .separator()
+                .services()
+                .separator()
+                .hide()
+                .hide_others()
+                .show_all()
+                .separator()
+                .quit()
+                .build()?;
+
+            let undo_item = MenuItemBuilder::with_id("menu_undo", "실행 취소")
+                .accelerator("CmdOrCtrl+Z")
+                .build(app)?;
+            let redo_item = MenuItemBuilder::with_id("menu_redo", "다시 실행")
+                .accelerator("CmdOrCtrl+Shift+Z")
+                .build(app)?;
+
+            let edit_submenu = SubmenuBuilder::new(app, "편집")
+                .item(&undo_item)
+                .item(&redo_item)
+                .separator()
+                .cut()
+                .copy()
+                .paste()
+                .select_all()
+                .build()?;
+
+            let help_guide_item = MenuItemBuilder::with_id("menu_user_guide", "기본 사용방법")
+                .accelerator("F1")
+                .build(app)?;
+            let help_shortcuts_item = MenuItemBuilder::with_id("menu_shortcuts", "단축키")
+                .accelerator("CmdOrCtrl+/")
+                .build(app)?;
+
+            let help_submenu = SubmenuBuilder::new(app, "도움말")
+                .item(&help_guide_item)
+                .item(&help_shortcuts_item)
+                .build()?;
+
+            let menu = MenuBuilder::new(app)
+                .item(&app_submenu)
+                .item(&edit_submenu)
+                .item(&help_submenu)
+                .build()?;
+
+            app.set_menu(menu)?;
+
+            app.on_menu_event(|app_handle, event| {
+                match event.id().as_ref() {
+                    "menu_privacy" => {
+                        let _ = app_handle.emit("menu-open-privacy", ());
+                    }
+                    "menu_blog" => {
+                        open_external_url(BLOG_URL);
+                    }
+                    "menu_github" => {
+                        open_external_url(GITHUB_URL);
+                    }
+                    "menu_sponsor" => {
+                        let _ = app_handle.emit("menu-open-sponsor", ());
+                    }
+                    "menu_undo" => {
+                        let _ = app_handle.emit("menu-undo", ());
+                    }
+                    "menu_redo" => {
+                        let _ = app_handle.emit("menu-redo", ());
+                    }
+                    "menu_user_guide" => {
+                        open_user_guide_window(app_handle);
+                    }
+                    "menu_shortcuts" => {
+                        let _ = app_handle.emit("menu-open-shortcuts", ());
+                    }
+                    _ => {}
+                }
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            settings::load_settings,
+            settings::save_settings,
+            settings::add_recent_project,
+            settings::get_platform_info,
+            fonts::list_embedded_fonts,
+            fonts::download_google_font,
+            fonts::delete_google_font,
+            project::save_project,
+            project::load_project,
+            project::save_autosave,
+            project::load_autosave,
+            project::clear_autosave,
+            clipart::list_custom_clipart,
+            clipart::add_custom_clipart,
+            clipart::delete_custom_clipart,
+            bg_remove::check_bg_remove_backend,
+            bg_remove::vision_analyze,
+            bg_remove::vision_extract,
+            onnx_bg::download_rmbg_model,
+            onnx_bg::list_onnx_models,
+            onnx_bg::delete_rmbg_model,
+            export::save_exported_image,
+            export::reveal_in_folder,
+            export::read_file_as_data_url,
+            open_user_guide,
+            exit_app,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running ArtMaru");
+}

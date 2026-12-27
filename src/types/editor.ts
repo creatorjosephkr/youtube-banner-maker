@@ -1,0 +1,484 @@
+export const CANVAS_WIDTH = 2560;
+export const CANVAS_HEIGHT = 1440;
+
+// Official YouTube banner safe zones on a 2560x1440 canvas
+export const SAFE_ZONES = {
+  allDevices: { x: 507, y: 508.5, width: 1546, height: 423, label: '모든 기기 안전영역 (1546×423)' },
+  tablet: { x: 352.5, y: 508.5, width: 1855, height: 423, label: '태블릿 영역 (1855×423)' },
+  desktop: { x: 0, y: 508.5, width: 2560, height: 423, label: '데스크톱 영역 (2560×423)' },
+  tv: { x: 0, y: 0, width: 2560, height: 1440, label: 'TV 전체 영역 (2560×1440)' },
+  desktopLinks: { x: 1840, y: 845, width: 700, height: 75, label: '데스크톱 채널 링크 예상 위치' },
+} as const;
+
+export const YOUTUBE_MAX_BYTES = 6 * 1024 * 1024; // 6MB
+
+export type ToolMode =
+  | 'select'
+  | 'hand'
+  | 'crop'
+  | 'marqueeRect'
+  | 'marqueeEllipse'
+  | 'lasso'
+  | 'polygonalLasso'
+  | 'pen'
+  | 'penAddAnchor'
+  | 'penDeleteAnchor'
+  | 'penConvertPoint'
+  | 'rectangle'
+  | 'ellipse'
+  | 'line'
+  | 'polyline'
+  | 'arrow'
+  | 'curvedArrow'
+  | 'brush'
+  | 'text'
+  | 'image'
+  | 'clipart';
+
+export interface PenNode {
+  x: number;
+  y: number;
+  inX: number;
+  inY: number;
+  outX: number;
+  outY: number;
+  smooth: boolean;
+}
+
+export type MarqueeCombineOp = 'add' | 'subtract';
+
+export type MarqueeShape =
+  | { kind: 'rect'; x: number; y: number; w: number; h: number; radius: number }
+  | { kind: 'ellipse'; x: number; y: number; w: number; h: number }
+  | { kind: 'polygon'; points: Point[] };
+
+export type MarqueeSelection = MarqueeShape & {
+  ops?: { op: MarqueeCombineOp; shape: MarqueeShape }[];
+};
+
+export type ShapeKind =
+  | 'rectangle'
+  | 'ellipse'
+  | 'line'
+  | 'polyline'
+  | 'arrow'
+  | 'curvedArrow'
+  | 'arrowStamp'
+  | 'brush';
+export type ArrowStartStyle = 'butt' | 'round' | 'dot';
+export type StrokeAlign = 'inside' | 'center' | 'outside';
+export type ArrowEndStyle =
+  | 'triangle'
+  | 'open'
+  | 'diamond'
+  | 'dot'
+  | 'openHalfTop'
+  | 'openHalfBottom'
+  | 'none';
+export type BlendMode =
+  | 'source-over'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'soft-light'
+  | 'hard-light';
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface ChannelLevels {
+  inputBlack: number;   // 0..255
+  gamma: number;        // 0.1..4.0
+  inputWhite: number;   // 0..255
+  outputBlack: number;  // 0..255
+  outputWhite: number;  // 0..255
+}
+
+export interface LevelsParams {
+  enabled: boolean;
+  rgb: ChannelLevels;
+  r: ChannelLevels;
+  g: ChannelLevels;
+  b: ChannelLevels;
+}
+
+export interface CurvesParams {
+  enabled: boolean;
+  rgb: Point[]; // normalized 0..1 sorted by x
+  r: Point[];
+  g: Point[];
+  b: Point[];
+}
+
+export interface BasicAdjustments {
+  brightness: number;  // -100..100
+  contrast: number;    // -100..100
+  saturation: number;  // -100..100
+  hue: number;         // -180..180
+  temperature: number; // -100..100
+  blur: number;        // 0..40 px
+  vignette: number;    // 0..100
+  levels: LevelsParams;
+  curves: CurvesParams;
+}
+
+export interface BorderStyle {
+  enabled: boolean;
+  color: string;
+  width: number;
+  dashed: boolean;
+  radius: number;
+}
+
+export interface ShadowStyle {
+  enabled: boolean;
+  mode: 'ambient' | 'directional';
+  color: string;
+  opacity?: number; // 0..1 active opacity fallback
+  blur: number;
+  spread?: number; // px shadow expansion (크기)
+  distance: number;
+  angle: number; // degrees: 0 = right, 90 = down, 180 = left, 270 = up
+  directionalOpacity?: number;
+  directionalBlur?: number;
+  directionalSpread?: number;
+  ambientOpacity?: number;
+  ambientBlur?: number;
+  ambientSpread?: number;
+}
+
+export interface CropRect {
+  x: number; // 0..1 normalized
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ImageLayerProps {
+  src: string; // data URL
+  naturalWidth: number;
+  naturalHeight: number;
+  flipX: boolean;
+  flipY: boolean;
+  crop: CropRect;
+  border: BorderStyle;
+  shadow: ShadowStyle;
+  adjustments: BasicAdjustments;
+}
+
+export interface ShapeImageAdjustments {
+  colorMode: 'color' | 'bw';
+  shadows: number;    // -100..100 (어두운 영역 보정)
+  highlights: number; // -100..100 (밝은 영역 보정)
+  brightness: number; // -100..100 (전체 밝기 보정)
+  saturation: number; // -100..100 (색농도 보정)
+  sharpness: number;  // 0..100 (선명도 보정)
+  presetId: string;   // 'none' or preset id
+}
+
+export interface ShapeImageFill {
+  src: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  scale: number;     // 1 = cover fit to shape
+  offsetX: number;   // center offset normalized to shape width
+  offsetY: number;   // center offset normalized to shape height
+  rotation?: number; // degrees (-180..180)
+  adjustments?: ShapeImageAdjustments;
+}
+
+export const defaultShapeImageAdjustments = (): ShapeImageAdjustments => ({
+  colorMode: 'color',
+  shadows: 0,
+  highlights: 0,
+  brightness: 0,
+  saturation: 0,
+  sharpness: 0,
+  presetId: 'none',
+});
+
+export interface ShapeLayerProps {
+  kind: ShapeKind;
+  fillColor: string;
+  fillEnabled: boolean;
+  fillOpacity?: number;
+  imageFill?: ShapeImageFill | null;
+  strokeColor: string;
+  strokeWidth: number;
+  strokeOpacity?: number;
+  strokeAlign?: StrokeAlign;
+  dashed: boolean;
+  cornerRadius: number;
+  arrowStart: ArrowStartStyle;
+  arrowEnd: ArrowEndStyle;
+  points?: Point[];       // for polyline / line / arrow / curvedArrow / brush
+  curveControl?: Point;   // quadratic/bezier control point in canvas coords
+  brushSoftness?: number; // 0..1 softness for brush strokes
+  stampIcon?: string;     // Lucide arrow icon id for arrowStamp
+  stampBgEnabled?: boolean;
+  stampBgColor?: string;
+  stampBgShape?: 'circle' | 'rounded';
+  shadow: ShadowStyle;
+}
+
+export interface TextStyleConfig {
+  fontFamily: string;
+  fontDisplayName: string;
+  fontSource: 'embedded' | 'google' | 'system';
+  fontSize: number;
+  fontWeight: number;
+  italic: boolean;
+  color: string;
+  colorOpacity?: number; // 0..1
+  useGradient: boolean;
+  gradientColorEnd: string;
+  gradientAngle: number;
+  align: 'left' | 'center' | 'right' | 'justify';
+  letterSpacing: number;
+  lineHeight: number;
+  strokeEnabled: boolean;
+  strokeColor: string;
+  strokeWidth: number;
+  shadowEnabled: boolean;
+  shadowMode?: 'directional' | 'ambient';
+  shadowColor: string;
+  shadowOpacity?: number;  // 0..1
+  shadowDistance?: number; // px (거리: directional offset distance)
+  shadowSize?: number;     // px (크기: shadow spread/expansion)
+  shadowAngle?: number;    // degrees 0..360 (방향: directional angle)
+  shadowBlur: number;      // px (퍼짐 정도)
+  shadowOffsetX: number;
+  shadowOffsetY: number;
+  boxEnabled: boolean;
+  boxColor: string;
+  boxOpacity?: number; // 0..1
+  boxPaddingX: number;
+  boxPaddingY: number;
+  boxTextOffsetY?: number; // px (배경 박스 내 텍스트 세로 미세 조절)
+  boxRadius: number;
+  boxBorderEnabled: boolean;
+  boxBorderColor: string;
+  boxBorderWidth: number;
+  boxBorderStyle?: 'solid' | 'dashed' | 'dotted';
+  boxBorderOpacity?: number; // 0..1
+  boxBorderPosition?: 'inside' | 'center' | 'outside';
+}
+
+export interface TextLayerProps {
+  text: string;
+  presetId: string; // 'none' or preset id
+  style: TextStyleConfig;
+}
+
+export interface ClipartLayerProps {
+  clipartId: string;
+  name: string;
+  format: 'svg' | 'png';
+  src: string; // data URL (svg or png)
+  tintEnabled: boolean;
+  tintColor: string;
+  flipX: boolean;
+  flipY: boolean;
+  shadow: ShadowStyle;
+}
+
+export interface BaseLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  opacity: number; // 0..1
+  blendMode: BlendMode;
+  groupId?: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number; // degrees
+}
+
+export type CanvasLayer =
+  | (BaseLayer & { type: 'image'; props: ImageLayerProps })
+  | (BaseLayer & { type: 'shape'; props: ShapeLayerProps })
+  | (BaseLayer & { type: 'text'; props: TextLayerProps })
+  | (BaseLayer & { type: 'clipart'; props: ClipartLayerProps });
+
+export interface CanvasBackgroundImage {
+  src: string;
+  name: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  scale: number;    // 1 = cover fit to 2560x1440 preserving aspect ratio
+  offsetX: number;  // px offset from canvas center
+  offsetY: number;  // px offset from canvas center
+  rotation?: number; // degrees (-180..180)
+  flipX?: boolean;
+  flipY?: boolean;
+  crop?: CropRect;
+  border?: BorderStyle;
+  shadow?: ShadowStyle;
+  adjustments?: BasicAdjustments;
+  photoAdjustments?: ShapeImageAdjustments;
+  opacity?: number;
+  bgColor?: string;
+  blendMode?: BlendMode;
+  origBounds?: { x: number; y: number; width: number; height: number; rotation: number };
+}
+
+export interface CanvasBackground {
+  mode: 'solid' | 'gradient' | 'image' | 'transparent';
+  color1: string;
+  color2: string;
+  gradientAngle: number;
+  image?: CanvasBackgroundImage | null;
+}
+
+export interface BannerDocument {
+  version: number;
+  name: string;
+  width: number;
+  height: number;
+  background: CanvasBackground;
+  layers: CanvasLayer[];
+  updatedAt: string;
+}
+
+export interface SafeZoneOptions {
+  enabled: boolean;
+  showAllDevices: boolean;
+  showTablet: boolean;
+  showDesktop: boolean;
+  showTv: boolean;
+  showDesktopLinks: boolean;
+  overlayOpacity: number; // 0..0.9
+  guideOpacity?: number;  // 0..1 (safety zone lines & labels opacity)
+  guideShadow?: boolean;  // outline & drop-shadow effect on safe zone guides (default false)
+  previewDevice: 'none' | 'mobile' | 'desktop' | 'tv';
+  showRulers: boolean;
+  snapEnabled: boolean;
+}
+
+export interface TextPreset {
+  id: string;
+  name: string;
+  isBuiltin: boolean;
+  style: Partial<TextStyleConfig>;
+}
+
+export interface FontItem {
+  id: string;
+  family: string;
+  displayName: string;
+  familyName: string;
+  weightLabel: string;
+  category: string;
+  fileName: string;
+  path: string;
+  source: 'embedded' | 'google';
+  format: string;
+}
+
+export interface FontCategory {
+  name: string;
+  fonts: FontItem[];
+}
+
+export interface ClipartItem {
+  id: string;
+  name: string;
+  category: string;
+  format: 'svg' | 'png';
+  src: string;
+  isCustom: boolean;
+}
+
+export interface RecentProjectEntry {
+  path: string;
+  name: string;
+  updatedAt: string;
+  thumbnailDataUrl?: string | null;
+}
+
+export type AppLanguage = 'ko' | 'en';
+
+export interface AppSettings {
+  theme: 'light' | 'dark';
+  language?: AppLanguage;
+  defaultProjectFolder: string;
+  autoSaveEnabled: boolean;
+  autoSaveIntervalSec: number;
+  favoriteColors: string[];
+  recentProjects: RecentProjectEntry[];
+  textPresets: TextPreset[];
+  defaultExportFormat: 'jpg' | 'png';
+  defaultJpgQuality: number;
+  rembgApiKey?: string;
+}
+
+export const defaultChannelLevels = (): ChannelLevels => ({
+  inputBlack: 0,
+  gamma: 1,
+  inputWhite: 255,
+  outputBlack: 0,
+  outputWhite: 255,
+});
+
+export const defaultAdjustments = (): BasicAdjustments => ({
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
+  hue: 0,
+  temperature: 0,
+  blur: 0,
+  vignette: 0,
+  levels: {
+    enabled: false,
+    rgb: defaultChannelLevels(),
+    r: defaultChannelLevels(),
+    g: defaultChannelLevels(),
+    b: defaultChannelLevels(),
+  },
+  curves: {
+    enabled: false,
+    rgb: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+    r: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+    g: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+    b: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+  },
+});
+
+export const defaultBorder = (): BorderStyle => ({
+  enabled: false,
+  color: '#FFFFFF',
+  width: 6,
+  dashed: false,
+  radius: 0,
+});
+
+export const defaultShadow = (): ShadowStyle => ({
+  enabled: false,
+  mode: 'directional',
+  color: 'rgba(0,0,0,0.55)',
+  blur: 18,
+  distance: 10,
+  angle: 135,
+});
+
+export const createEmptyDocument = (name = '새 배너'): BannerDocument => ({
+  version: 1,
+  name,
+  width: CANVAS_WIDTH,
+  height: CANVAS_HEIGHT,
+  background: {
+    mode: 'gradient',
+    color1: '#141419',
+    color2: '#271216',
+    gradientAngle: 135,
+  },
+  layers: [],
+  updatedAt: new Date().toISOString(),
+});

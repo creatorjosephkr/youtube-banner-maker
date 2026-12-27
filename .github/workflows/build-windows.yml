@@ -1,0 +1,83 @@
+name: Build Windows Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+      release_tag:
+        description: 'GitHub Release tag to upload asset to (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies & build
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Copy embedded fonts into Tauri resources
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "src-tauri\resources\Fonts" | Out-Null
+          Copy-Item -Force "Fonts\*.ttf" "src-tauri\resources\Fonts\" -ErrorAction SilentlyContinue
+          Copy-Item -Force "Fonts\*.otf" "src-tauri\resources\Fonts\" -ErrorAction SilentlyContinue
+          Copy-Item -Force "Fonts\fonts.md" "src-tauri\resources\Fonts\" -ErrorAction SilentlyContinue
+
+      - name: Build Tauri NSIS installer (Windows x64)
+        shell: pwsh
+        run: |
+          $cfg = '{"bundle":{"resources":{"resources/Fonts/*":"Fonts/"}}}'
+          npx tauri build --target x86_64-pc-windows-msvc --bundles nsis --config $cfg
+
+      - name: Rename installer to ArtMaru-<version>-Windows.exe
+        shell: pwsh
+        run: |
+          $version = "${{ inputs.version }}"
+          $nsisDir = "src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis"
+          $exe = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $exe) {
+            $exe = Get-ChildItem -Path $nsisDir -Filter "*.exe" | Select-Object -First 1
+          }
+          if (-not $exe) {
+            throw "No NSIS .exe found in $nsisDir"
+          }
+          $outPath = "ArtMaru-$version-Windows.exe"
+          Copy-Item -Force $exe.FullName $outPath
+          Write-Host "Prepared: $outPath ($((Get-Item $outPath).Length) bytes)"
+
+      - name: Upload installer to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ inputs.release_tag }}"
+          $file = "ArtMaru-${{ inputs.version }}-Windows.exe"
+          gh release upload $tag $file --clobber
