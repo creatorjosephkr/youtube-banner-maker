@@ -90,7 +90,7 @@ cat > "${CONTENTS}/Info.plist" << EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>ko</string>
+    <string>en</string>
     <key>CFBundleAllowMixedLocalizations</key>
     <true/>
     <key>CFBundleLocalizations</key>
@@ -113,9 +113,9 @@ cat > "${CONTENTS}/Info.plist" << EOF
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleDisplayName</key>
-    <string>${DISPLAY_NAME}</string>
+    <string>${BUNDLE_NAME}</string>
     <key>CFBundleName</key>
-    <string>${DISPLAY_NAME}</string>
+    <string>${BUNDLE_NAME}</string>
     <key>LSHasLocalizedDisplayName</key>
     <true/>
     <key>CFBundlePackageType</key>
