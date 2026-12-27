@@ -54,8 +54,8 @@ jobs:
       - name: Build Tauri NSIS installer (Windows x64)
         shell: pwsh
         run: |
-          $cfg = '{"bundle":{"resources":{"resources/Fonts/*":"Fonts/"}}}'
-          npx tauri build --target x86_64-pc-windows-msvc --bundles nsis --config $cfg
+          '{"bundle":{"resources":{"resources/Fonts/*":"Fonts/"}}}' | Set-Content -Encoding UTF8 -Path "src-tauri\tauri.windows.conf.json"
+          npx tauri build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri\tauri.windows.conf.json
 
       - name: Rename installer to ArtMaru-<version>-Windows.exe
         shell: pwsh
