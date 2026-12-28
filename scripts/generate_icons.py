@@ -24,13 +24,24 @@ def round_mask(size: int, radius: int) -> Image.Image:
 
 def make_app_icon(src_path: Path) -> Image.Image:
     img = Image.open(src_path).convert("RGBA")
-    img = img.resize((1024, 1024), Image.Resampling.LANCZOS)
-    # Apply subtle macOS squircle rounding (~22% corner radius)
-    out = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
-    # Slight safe margin (macOS standard icons sit inside 824x824? Full-bleed rounded works great on modern macOS & Windows)
-    mask = round_mask(1024, 224)
-    out.paste(img, (0, 0), mask)
+    if img.size != (1024, 1024):
+        img = img.resize((1024, 1024), Image.Resampling.LANCZOS)
+    # Preserve existing alpha if source already has transparent rounded corners
+    w, h = img.size
+    corners_transparent = all(
+        img.getpixel(pt)[3] == 0 for pt in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))
+    )
+    if corners_transparent:
+        out = img
+    else:
+        out = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+        mask = round_mask(1024, 224)
+        out.paste(img, (0, 0), mask)
     out.save(ASSETS / "app_icon_1024.png", "PNG")
+    # Also update in-app UI icon
+    ui_icon = ROOT / "src" / "assets" / "app-icon.png"
+    ui_icon.parent.mkdir(parents=True, exist_ok=True)
+    out.resize((128, 128), Image.Resampling.LANCZOS).save(ui_icon, "PNG")
     return out
 
 

@@ -39,6 +39,7 @@ import {
   pickProjectOpenPath,
   pickProjectSavePath,
   readFileAsDataUrl,
+  refreshRecentProjects,
   saveAutosave,
   saveProjectFile,
   saveSettings,
@@ -276,6 +277,52 @@ export default function App() {
         registerEmbeddedFontCatalog([]);
       });
   }, [fitZoom]);
+
+  const syncRecentProjects = useCallback(async () => {
+    try {
+      const recents = await refreshRecentProjects();
+      if (!recents) return;
+      setSettings((prev) => {
+        const same =
+          prev.recentProjects.length === recents.length &&
+          prev.recentProjects.every(
+            (item, idx) =>
+              item.path === recents[idx].path &&
+              item.updatedAt === recents[idx].updatedAt &&
+              item.name === recents[idx].name
+          );
+        return same ? prev : { ...prev, recentProjects: recents };
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Auto-refresh recent projects while StartModal is open (on open, focus, visibility, and periodic poll)
+  useEffect(() => {
+    if (!startOpen || !isTauri()) return;
+    void syncRecentProjects();
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void syncRecentProjects();
+      }
+    };
+
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncRecentProjects();
+      }
+    }, 2000);
+
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.clearInterval(intervalId);
+    };
+  }, [startOpen, syncRecentProjects]);
 
   // Autosave
   useEffect(() => {
@@ -862,10 +909,11 @@ export default function App() {
         setFuture([]);
         notify(tr(`프로젝트 열림: ${parsed.name}`, `Project opened: ${parsed.name}`));
       } catch (e) {
+        void syncRecentProjects();
         notify(tr(`열기 실패: ${String(e)}`, `Failed to open: ${String(e)}`));
       }
     },
-    [notify, tr]
+    [notify, syncRecentProjects, tr]
   );
 
   const handleOpenProject = useCallback(async () => {

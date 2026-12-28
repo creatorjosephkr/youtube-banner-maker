@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub fn app_data_dir() -> PathBuf {
     let base = dirs::data_dir()
@@ -89,11 +89,25 @@ pub fn save_settings_internal(settings: &AppSettings) -> Result<(), String> {
     fs::write(path, json).map_err(|e| e.to_string())
 }
 
+fn prune_missing_recent_projects(settings: &mut AppSettings) -> bool {
+    let before = settings.recent_projects.len();
+    settings
+        .recent_projects
+        .retain(|item| Path::new(&item.path).is_file());
+    settings.recent_projects.len() != before
+}
+
 #[tauri::command]
 pub async fn load_settings() -> Result<AppSettings, String> {
-    tauri::async_runtime::spawn_blocking(load_settings_internal)
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut settings = load_settings_internal();
+        if prune_missing_recent_projects(&mut settings) {
+            let _ = save_settings_internal(&settings);
+        }
+        settings
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -104,11 +118,25 @@ pub fn save_settings(settings: AppSettings) -> Result<(), String> {
 #[tauri::command]
 pub fn add_recent_project(entry: RecentProjectEntry) -> Result<Vec<RecentProjectEntry>, String> {
     let mut settings = load_settings_internal();
+    prune_missing_recent_projects(&mut settings);
     settings.recent_projects.retain(|item| item.path != entry.path);
     settings.recent_projects.insert(0, entry);
     settings.recent_projects.truncate(20);
     save_settings_internal(&settings)?;
     Ok(settings.recent_projects)
+}
+
+#[tauri::command]
+pub async fn refresh_recent_projects() -> Result<Vec<RecentProjectEntry>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut settings = load_settings_internal();
+        if prune_missing_recent_projects(&mut settings) {
+            let _ = save_settings_internal(&settings);
+        }
+        Ok(settings.recent_projects)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

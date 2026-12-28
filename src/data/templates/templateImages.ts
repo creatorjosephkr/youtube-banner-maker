@@ -13,6 +13,10 @@ import { uid } from './helpers';
 // 27 freshly AI-generated, subject-matched WebP images (zero user-provided images/ samples)
 import tech1 from '../../assets/templates/tech-1.webp';
 import tech2 from '../../assets/templates/tech-2.webp';
+import tech3 from '../../assets/templates/tech-3.webp';
+import tech4 from '../../assets/templates/tech-4.webp';
+import tech5 from '../../assets/templates/tech-5.webp';
+import tech6 from '../../assets/templates/tech-6.webp';
 import vlog1 from '../../assets/templates/vlog-1.webp';
 import vlog2 from '../../assets/templates/vlog-2.webp';
 import game1 from '../../assets/templates/game-1.webp';
@@ -22,6 +26,10 @@ import food2 from '../../assets/templates/food-2.webp';
 import food3 from '../../assets/templates/food-3.webp';
 import edu1 from '../../assets/templates/edu-1.webp';
 import edu2 from '../../assets/templates/edu-2.webp';
+import edu3 from '../../assets/templates/edu-3.webp';
+import edu4 from '../../assets/templates/edu-4.webp';
+import edu5 from '../../assets/templates/edu-5.webp';
+import edu6 from '../../assets/templates/edu-6.webp';
 import music1 from '../../assets/templates/music-1.webp';
 import music2 from '../../assets/templates/music-2.webp';
 import travel1 from '../../assets/templates/travel-1.webp';
@@ -57,6 +65,10 @@ const TEMPLATE_IMAGE_MAP: Record<string, TemplateImageSpec> = {
   'tech-apple-keynote': { bgSrc: tech1, bgOpacity: 0.22 },
   'tech-desk-setup': { bgSrc: tech2, bgOpacity: 0.26 },
   'tech-mobile-review': { bgSrc: tech1, bgOpacity: 0.24 },
+  'tech-creator-unboxing': { bgSrc: tech3, bgOpacity: 0.34 },
+  'tech-creator-gear-list': { bgSrc: tech4, bgOpacity: 0.22, frameSrc: tech4 },
+  'tech-creator-app-tips': { bgSrc: tech5, bgOpacity: 0.34 },
+  'tech-creator-compare': { bgSrc: tech6, bgOpacity: 0.42 },
 
   // === 브이로그 · 일상 (8) ===
   'vlog-collage': { bgSrc: vlog1, bgOpacity: 0.14, frameSrc: vlog1, frameSrcAlt: vlog2 },
@@ -97,6 +109,10 @@ const TEMPLATE_IMAGE_MAP: Record<string, TemplateImageSpec> = {
   'edu-lang-flashcard': { bgSrc: edu1, bgOpacity: 0.22 },
   'edu-science-cosmos': { bgSrc: edu2, bgOpacity: 0.44 },
   'edu-study-with-me': { bgSrc: edu1, bgOpacity: 0.32 },
+  'edu-video-edit-timeline': { bgSrc: edu3, bgOpacity: 0.38 },
+  'edu-video-prod-cinema': { bgSrc: edu4, bgOpacity: 0.44 },
+  'edu-ai-video-studio': { bgSrc: edu5, bgOpacity: 0.40 },
+  'edu-vibe-coding-flow': { bgSrc: edu6, bgOpacity: 0.38 },
 
   // === 음악 · 오디오 (8) ===
   'music-vinyl': { bgSrc: music1, bgOpacity: 0.30 },

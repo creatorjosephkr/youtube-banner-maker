@@ -42,7 +42,7 @@ fn open_user_guide_window(app_handle: &tauri::AppHandle) {
         "guide",
         WebviewUrl::App("index.html?view=guide".into()),
     )
-    .title("아트마루 (ArtMaru) — 기본 사용방법")
+    .title("아트마루(ArtMaru) — 기본 사용방법")
     .inner_size(1140.0, 780.0)
     .min_inner_size(560.0, 520.0)
     .resizable(true)
@@ -200,6 +200,7 @@ pub fn run() {
             settings::load_settings,
             settings::save_settings,
             settings::add_recent_project,
+            settings::refresh_recent_projects,
             settings::get_platform_info,
             fonts::list_embedded_fonts,
             fonts::download_google_font,

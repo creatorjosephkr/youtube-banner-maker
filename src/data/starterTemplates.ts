@@ -15,6 +15,7 @@ import { TECH_AND_GAMING_PLUS_TEMPLATES } from './templates/techAndGamingPlus';
 import { LIFESTYLE_AND_BEAUTY_PLUS_TEMPLATES } from './templates/lifestyleAndBeautyPlus';
 import { FOOD_EDU_TRAVEL_PLUS_TEMPLATES } from './templates/foodEduTravelPlus';
 import { BIZ_FIT_ENT_PLUS_TEMPLATES } from './templates/bizFitEntPlus';
+import { TECH_CREATOR_AND_EDU_PLUS_TEMPLATES } from './templates/techCreatorAndEduPlus';
 import { enhanceTemplatesWithImages } from './templates/templateImages';
 
 export interface StarterTemplate {
@@ -1407,6 +1408,7 @@ const RAW_STARTER_TEMPLATES: StarterTemplate[] = [
   ...LIFESTYLE_AND_BEAUTY_PLUS_TEMPLATES,
   ...FOOD_EDU_TRAVEL_PLUS_TEMPLATES,
   ...BIZ_FIT_ENT_PLUS_TEMPLATES,
+  ...TECH_CREATOR_AND_EDU_PLUS_TEMPLATES,
 ];
 
 export const STARTER_TEMPLATES: StarterTemplate[] = enhanceTemplatesWithImages(RAW_STARTER_TEMPLATES);

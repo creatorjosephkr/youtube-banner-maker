@@ -111,7 +111,7 @@ export const UserGuideApp: React.FC = () => {
 
   useEffect(() => {
     document.documentElement.lang = lang;
-    const title = isKo ? '아트마루 (ArtMaru) — 기본 사용방법' : 'ArtMaru — User Guide';
+    const title = isKo ? '아트마루(ArtMaru) — 기본 사용방법' : 'ArtMaru(아트마루) — User Guide';
     document.title = title;
     if (isTauri()) {
       import('@tauri-apps/api/window')
@@ -276,7 +276,7 @@ export const UserGuideApp: React.FC = () => {
               height={26}
               style={{ borderRadius: 6, objectFit: 'cover', display: 'block' }}
             />
-            <span className="guide-brand-title">{tr('아트마루', 'ArtMaru')}</span>
+            <span className="guide-brand-title">{tr('아트마루(ArtMaru)', 'ArtMaru(아트마루)')}</span>
             <span className="guide-brand-badge">{tr('기본 사용방법', 'User Guide')}</span>
           </button>
         </div>
@@ -439,7 +439,7 @@ export const UserGuideApp: React.FC = () => {
               <div className="guide-hero">
                 <span className="guide-hero-kicker">
                   <Sparkles size={12} />
-                  {tr('ArtMaru 공식 사용 가이드', 'ArtMaru Official Guide')}
+                  {tr('아트마루(ArtMaru) 공식 사용 가이드', 'ArtMaru(아트마루) Official Guide')}
                 </span>
                 <h1 className="guide-hero-title">
                   {tr('유튜브 배너, 3분 만에 전문가처럼 완성하세요', 'Create Pro YouTube Banners in Minutes')}

@@ -209,8 +209,8 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ platformOs, onCl
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
-        className="modal-card"
-        style={{ width: 820, maxWidth: '94vw', maxHeight: '88vh' }}
+        className="modal-card shortcuts-modal"
+        style={{ width: 1520, maxWidth: '97vw', maxHeight: '96vh' }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
@@ -224,7 +224,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ platformOs, onCl
           </button>
         </div>
 
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ position: 'relative', flex: 1 }}>
               <Search
@@ -244,10 +244,10 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ platformOs, onCl
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={tr('단축키 또는 기능 검색...', 'Search shortcuts or actions...')}
-                style={{ width: '100%', paddingLeft: 32, height: 32, fontSize: 12 }}
+                style={{ width: '100%', paddingLeft: 32, height: 32, fontSize: 14 }}
               />
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 14, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
               {isMac ? tr('macOS 기준 표시', 'Showing macOS keys') : tr('Windows/Linux 기준 표시', 'Showing Windows/Linux keys')}
             </div>
           </div>
@@ -260,7 +260,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ platformOs, onCl
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: 'var(--text-muted)',
-                fontSize: 12,
+                fontSize: 14,
               }}
             >
               {tr('일치하는 단축키가 없습니다.', 'No matching shortcuts found.')}
@@ -268,12 +268,12 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ platformOs, onCl
           ) : (
             <div className="shortcuts-grid">
               {filteredSections.map((sec) => (
-                <div key={sec.id} className="panel-card" style={{ padding: 14, gap: 8 }}>
-                  <div className="panel-card-title" style={{ marginBottom: 2 }}>
+                <div key={sec.id} className="panel-card">
+                  <div className="panel-card-title">
                     <span>{tr(sec.titleKo, sec.titleEn)}</span>
                     <span style={{ fontWeight: 500, opacity: 0.7 }}>{sec.items.length}</span>
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                     {sec.items.map((item, idx) => (
                       <div key={idx} className="shortcut-row">
                         <span className="shortcut-desc">{tr(item.ko, item.en)}</span>

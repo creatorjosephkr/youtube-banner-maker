@@ -44,6 +44,11 @@ export async function addRecentProject(entry: RecentProjectEntry): Promise<Recen
   return await invoke<RecentProjectEntry[]>('add_recent_project', { entry });
 }
 
+export async function refreshRecentProjects(): Promise<RecentProjectEntry[] | null> {
+  if (!isTauri()) return null;
+  return await invoke<RecentProjectEntry[]>('refresh_recent_projects');
+}
+
 let cachedOsLang: string | null = null;
 let overrideDialogLang: 'ko' | 'en' | null = null;
 

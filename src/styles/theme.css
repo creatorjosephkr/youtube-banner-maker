@@ -722,16 +722,58 @@ input[type='range']::-moz-range-thumb {
 }
 
 /* Shortcuts modal */
+.shortcuts-modal {
+  font-size: 14px;
+}
+
+.shortcuts-modal .modal-header {
+  height: 46px;
+  min-height: 46px;
+  font-size: 14px;
+}
+
+.shortcuts-modal .modal-header .btn-sm {
+  font-size: 14px;
+  height: 28px;
+  padding: 0 10px;
+}
+
+.shortcuts-modal .modal-body {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.shortcuts-modal .panel-card {
+  display: inline-flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  gap: 4px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  margin-bottom: 10px;
+}
+
+.shortcuts-modal .panel-card-title {
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+
 .shortcuts-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-items: start;
+  column-count: 3;
+  column-gap: 10px;
+}
+
+@media (max-width: 1180px) {
+  .shortcuts-grid {
+    column-count: 2;
+  }
 }
 
 @media (max-width: 720px) {
   .shortcuts-grid {
-    grid-template-columns: 1fr;
+    column-count: 1;
   }
 }
 
@@ -739,8 +781,8 @@ input[type='range']::-moz-range-thumb {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 5px 0;
+  gap: 8px;
+  padding: 3px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -750,9 +792,10 @@ input[type='range']::-moz-range-thumb {
 }
 
 .shortcut-desc {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-primary);
-  line-height: 1.4;
+  line-height: 1.28;
+  min-width: 0;
 }
 
 .shortcut-combos {
@@ -760,7 +803,7 @@ input[type='range']::-moz-range-thumb {
   align-items: center;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
 }
 
@@ -772,7 +815,7 @@ input[type='range']::-moz-range-thumb {
 
 .shortcut-plus,
 .shortcut-or {
-  font-size: 10px;
+  font-size: 14px;
   color: var(--text-muted);
 }
 
@@ -781,10 +824,10 @@ input[type='range']::-moz-range-thumb {
   align-items: center;
   justify-content: center;
   min-width: 22px;
-  height: 21px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1;
   color: var(--text-primary);
