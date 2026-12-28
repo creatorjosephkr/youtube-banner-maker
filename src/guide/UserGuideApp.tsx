@@ -348,6 +348,25 @@ export const UserGuideApp: React.FC = () => {
           >
             {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
           </button>
+          {!(isWindows && isTauri()) && (
+            <button
+              type="button"
+              className="btn btn-icon btn-sm"
+              onClick={() => {
+                if (isTauri()) {
+                  import('@tauri-apps/api/window')
+                    .then(({ getCurrentWindow }) => getCurrentWindow().close())
+                    .catch(() => window.close());
+                } else {
+                  window.close();
+                }
+              }}
+              title={tr('닫기', 'Close')}
+              aria-label={tr('닫기', 'Close')}
+            >
+              <X size={15} />
+            </button>
+          )}
           {isWindows && isTauri() && (
             <div className="win-titlebar-controls" style={{ marginLeft: 4 }}>
               <button
