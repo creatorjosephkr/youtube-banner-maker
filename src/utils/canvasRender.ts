@@ -13,6 +13,7 @@ import { applyAdjustmentsToCanvas, hasNonDefaultPixelAdjustments } from './image
 import { hasShapeImageAdjustments, processShapeImageToCanvas } from './shapeImageAdjust';
 import { clamp, parseColor, rgbaToCss, rgbaToHex } from './color';
 import { getArrowStampDef } from '../data/arrowStamps';
+import { drawPerspectiveWarpedCanvas, getTextDistortedCornersLocal, isTextDistorted } from './perspective';
 
 const imageCache = new Map<string, HTMLImageElement>();
 const adjustedCache = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
@@ -1046,14 +1047,12 @@ export function resolveTextShadow(st: TextStyleConfig): ResolvedTextShadow {
   return { mode, colorHex, opacity, distance, size, angle, blur, rgbaColor };
 }
 
-function drawTextLayer(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { type: 'text' }) {
+let textWarpCanvas: HTMLCanvasElement | null = null;
+
+function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { type: 'text' }) {
   const props: TextLayerProps = layer.props;
   const st = props.style;
   const lines = (props.text || '').split('\n');
-
-  ctx.save();
-  ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
-  ctx.rotate((layer.rotation * Math.PI) / 180);
 
   const fontSpec = `${st.italic ? 'italic ' : ''}${st.fontWeight} ${st.fontSize}px "${st.fontFamily}", "Noto Sans KR", sans-serif`;
   ctx.font = fontSpec;
@@ -1312,7 +1311,58 @@ function drawTextLayer(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { typ
     const y = -totalH / 2 + lineH * idx + lineH / 2 + textYOffset;
     drawLineText(line, y, 'fill');
   });
+}
 
+function drawTextLayer(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { type: 'text' }) {
+  ctx.save();
+  ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
+  ctx.rotate((layer.rotation * Math.PI) / 180);
+
+  if (isTextDistorted(layer.props.distort) && typeof document !== 'undefined') {
+    const st = layer.props.style;
+    const shadow = resolveTextShadow(st);
+    const shadowPad = st.shadowEnabled
+      ? shadow.distance + shadow.size + shadow.blur * 2 + 16
+      : 0;
+    const strokePad = st.strokeEnabled ? st.strokeWidth * 2 : 0;
+    const boxPadX = st.boxEnabled ? Math.max(0, st.boxPaddingX) : 0;
+    const boxPadY = st.boxEnabled ? Math.max(0, st.boxPaddingY) : 0;
+    const padX = Math.ceil(Math.max(40, shadowPad + strokePad + boxPadX + st.fontSize * 0.35));
+    const padY = Math.ceil(Math.max(40, shadowPad + strokePad + boxPadY + st.fontSize * 0.35));
+
+    const offW = Math.min(4096, Math.max(1, Math.ceil(layer.width + padX * 2)));
+    const offH = Math.min(4096, Math.max(1, Math.ceil(layer.height + padY * 2)));
+    const actualPadX = (offW - layer.width) / 2;
+    const actualPadY = (offH - layer.height) / 2;
+
+    if (!textWarpCanvas) textWarpCanvas = document.createElement('canvas');
+    if (textWarpCanvas.width !== offW) textWarpCanvas.width = offW;
+    if (textWarpCanvas.height !== offH) textWarpCanvas.height = offH;
+    const octx = textWarpCanvas.getContext('2d');
+
+    if (octx) {
+      octx.clearRect(0, 0, offW, offH);
+      octx.save();
+      octx.translate(offW / 2, offH / 2);
+      drawTextLayerContent(octx, layer);
+      octx.restore();
+
+      const corners = getTextDistortedCornersLocal(layer.width, layer.height, layer.props.distort);
+      const ok = drawPerspectiveWarpedCanvas(
+        ctx,
+        textWarpCanvas,
+        { x: actualPadX, y: actualPadY, w: layer.width, h: layer.height },
+        [corners.nw, corners.ne, corners.se, corners.sw],
+        18
+      );
+      if (ok) {
+        ctx.restore();
+        return;
+      }
+    }
+  }
+
+  drawTextLayerContent(ctx, layer);
   ctx.restore();
 }
 

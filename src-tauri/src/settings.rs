@@ -121,7 +121,7 @@ pub fn add_recent_project(entry: RecentProjectEntry) -> Result<Vec<RecentProject
     prune_missing_recent_projects(&mut settings);
     settings.recent_projects.retain(|item| item.path != entry.path);
     settings.recent_projects.insert(0, entry);
-    settings.recent_projects.truncate(20);
+    settings.recent_projects.truncate(500);
     save_settings_internal(&settings)?;
     Ok(settings.recent_projects)
 }
@@ -134,6 +134,104 @@ pub async fn refresh_recent_projects() -> Result<Vec<RecentProjectEntry>, String
             let _ = save_settings_internal(&settings);
         }
         Ok(settings.recent_projects)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn sanitize_project_name(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let without_ext = if trimmed.len() >= 8 && trimmed[trimmed.len() - 8..].eq_ignore_ascii_case(".artmaru") {
+        trimmed[..trimmed.len() - 8].trim()
+    } else {
+        trimmed
+    };
+    if without_ext.is_empty() {
+        return Err("프로젝트 이름을 입력하세요.".to_string());
+    }
+    if without_ext == "." || without_ext == ".." {
+        return Err("사용할 수 없는 프로젝트 이름입니다.".to_string());
+    }
+    let invalid = ['/', '\\', ':', '*', '?', '"', '<', '>', '|', '\0'];
+    if without_ext.chars().any(|c| invalid.contains(&c)) {
+        return Err("파일 이름에 사용할 수 없는 문자가 포함되어 있습니다.".to_string());
+    }
+    Ok(without_ext.to_string())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameProjectResult {
+    pub entry: RecentProjectEntry,
+    pub recent_projects: Vec<RecentProjectEntry>,
+}
+
+#[tauri::command]
+pub async fn delete_recent_projects(paths: Vec<String>) -> Result<Vec<RecentProjectEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut deleted_paths: Vec<String> = Vec::new();
+        for p in &paths {
+            let file_path = Path::new(p);
+            if file_path.is_file() {
+                fs::remove_file(file_path).map_err(|e| format!("파일 삭제 실패 ({}): {}", p, e))?;
+            }
+            deleted_paths.push(p.clone());
+        }
+        let mut settings = load_settings_internal();
+        settings
+            .recent_projects
+            .retain(|item| !deleted_paths.contains(&item.path));
+        prune_missing_recent_projects(&mut settings);
+        save_settings_internal(&settings)?;
+        Ok(settings.recent_projects)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn rename_recent_project(path: String, new_name: String) -> Result<RenameProjectResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let clean_name = sanitize_project_name(&new_name)?;
+        let src = Path::new(&path);
+        if !src.is_file() {
+            return Err("프로젝트 파일을 찾을 수 없습니다.".to_string());
+        }
+        let parent = src
+            .parent()
+            .ok_or_else(|| "프로젝트 폴더 경로를 확인할 수 없습니다.".to_string())?;
+        let dst = parent.join(format!("{}.artmaru", clean_name));
+        let dst_str = dst.to_string_lossy().to_string();
+
+        if dst != src {
+            if dst.exists() {
+                return Err("같은 이름의 프로젝트 파일이 이미 존재합니다.".to_string());
+            }
+            fs::rename(src, &dst).map_err(|e| format!("이름 바꾸기 실패: {}", e))?;
+        }
+
+        let mut settings = load_settings_internal();
+        let mut updated_entry: Option<RecentProjectEntry> = None;
+        for item in &mut settings.recent_projects {
+            if item.path == path {
+                item.path = dst_str.clone();
+                item.name = clean_name.clone();
+                updated_entry = Some(item.clone());
+                break;
+            }
+        }
+        let entry = updated_entry.unwrap_or(RecentProjectEntry {
+            path: dst_str.clone(),
+            name: clean_name.clone(),
+            updated_at: String::new(),
+            thumbnail_data_url: None,
+        });
+        prune_missing_recent_projects(&mut settings);
+        save_settings_internal(&settings)?;
+        Ok(RenameProjectResult {
+            entry,
+            recent_projects: settings.recent_projects,
+        })
     })
     .await
     .map_err(|e| e.to_string())?

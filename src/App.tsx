@@ -19,15 +19,18 @@ import {
   type SafeZoneOptions,
   type ShapeKind,
   type TextPreset,
+  type TextStyleConfig,
   type ToolMode,
 } from './types/editor';
 import { fillMarqueeMask, marqueeBounds } from './utils/marquee';
 import { createBlankBanner } from './data/starterTemplates';
+import { TYPOGRAPHY_PRESETS } from './data/typographyPresets';
 import {
   addCustomClipart,
   addRecentProject,
   deleteCustomClipart,
   deleteGoogleFont,
+  deleteRecentProjects,
   downloadGoogleFont,
   getPlatformInfo,
   isTauri,
@@ -40,6 +43,7 @@ import {
   pickProjectSavePath,
   readFileAsDataUrl,
   refreshRecentProjects,
+  renameRecentProject,
   saveAutosave,
   saveProjectFile,
   saveSettings,
@@ -142,6 +146,48 @@ export default function App() {
     arrowEnd: 'triangle',
   });
   const [pendingStampId, setPendingStampId] = useState<string | null>(null);
+  const [typoPreview, setTypoPreview] = useState<{
+    presetId: string;
+    groupId: string;
+    layers: CanvasLayer[];
+  } | null>(null);
+  const [textDefaults, setTextDefaults] = useState<TextStyleConfig>({
+    fontFamily: 'Noto Sans KR',
+    fontDisplayName: 'Noto Sans KR',
+    fontSource: 'system',
+    fontSize: 84,
+    fontWeight: 800,
+    italic: false,
+    color: '#FFFFFF',
+    useGradient: false,
+    gradientColorEnd: '#FFD400',
+    gradientAngle: 90,
+    align: 'center',
+    letterSpacing: -1,
+    lineHeight: 1.2,
+    strokeEnabled: false,
+    strokeColor: '#000000',
+    strokeWidth: 4,
+    shadowEnabled: false,
+    shadowMode: 'directional',
+    shadowColor: 'rgba(0,0,0,0.7)',
+    shadowOpacity: 0.7,
+    shadowDistance: 6,
+    shadowSize: 0,
+    shadowAngle: 45,
+    shadowBlur: 18,
+    shadowOffsetX: 4,
+    shadowOffsetY: 4,
+    boxEnabled: false,
+    boxColor: '#E62E2D',
+    boxPaddingX: 28,
+    boxPaddingY: 14,
+    boxRadius: 12,
+    boxBorderEnabled: false,
+    boxBorderColor: '#FFFFFF',
+    boxBorderWidth: 2,
+  });
+  const [textDefaultPresetId, setTextDefaultPresetId] = useState<string>('none');
   const [pendingClipart, setPendingClipart] = useState<ClipartItem | null>(null);
   useEffect(() => {
     if (activeTool !== 'arrow' && activeTool !== 'curvedArrow') {
@@ -674,53 +720,17 @@ export default function App() {
         rotation: 0,
         props: {
           text: tr('텍스트를 입력하세요', 'Enter your text'),
-          presetId: 'none',
-          style: {
-            fontFamily: 'Noto Sans KR',
-            fontDisplayName: 'Noto Sans KR',
-            fontSource: 'system',
-            fontSize: 84,
-            fontWeight: 800,
-            italic: false,
-            color: '#FFFFFF',
-            useGradient: false,
-            gradientColorEnd: '#FFD400',
-            gradientAngle: 90,
-            align: 'center',
-            letterSpacing: -1,
-            lineHeight: 1.2,
-            strokeEnabled: false,
-            strokeColor: '#000000',
-            strokeWidth: 4,
-            shadowEnabled: false,
-            shadowMode: 'directional',
-            shadowColor: 'rgba(0,0,0,0.7)',
-            shadowOpacity: 0.7,
-            shadowDistance: 6,
-            shadowSize: 0,
-            shadowAngle: 45,
-            shadowBlur: 18,
-            shadowOffsetX: 4,
-            shadowOffsetY: 4,
-            boxEnabled: false,
-            boxColor: '#E62E2D',
-            boxPaddingX: 28,
-            boxPaddingY: 14,
-            boxRadius: 12,
-            boxBorderEnabled: false,
-            boxBorderColor: '#FFFFFF',
-            boxBorderWidth: 2,
-          },
+          presetId: textDefaultPresetId,
+          style: { ...textDefaults },
         },
       };
       commitHistory();
       setDoc((prev) => ({ ...prev, layers: [...prev.layers, newLayer] }));
       setSelectedIds([newLayer.id]);
       setInspectorTab('text');
-      setActiveTool('select');
       return newLayer.id;
     },
-    [commitHistory, tr]
+    [commitHistory, textDefaults, textDefaultPresetId, tr]
   );
 
   const handleInsertClipart = useCallback(
@@ -925,6 +935,30 @@ export default function App() {
     if (path) await handleOpenProjectPath(path);
   }, [settings.defaultProjectFolder, handleOpenProjectPath]);
 
+  const handleRenameRecentProject = useCallback(
+    async (path: string, newName: string) => {
+      const res = await renameRecentProject(path, newName);
+      setSettings((s) => ({ ...s, recentProjects: res.recentProjects }));
+      if (projectPath === path) {
+        setProjectPath(res.entry.path);
+      }
+      notify(tr(`프로젝트 이름 변경됨: ${res.entry.name}`, `Project renamed: ${res.entry.name}`));
+    },
+    [projectPath, notify, tr]
+  );
+
+  const handleDeleteRecentProjects = useCallback(
+    async (paths: string[]) => {
+      const recents = await deleteRecentProjects(paths);
+      setSettings((s) => ({ ...s, recentProjects: recents }));
+      if (projectPath && paths.includes(projectPath)) {
+        setProjectPath(null);
+      }
+      notify(tr(`${paths.length}개 프로젝트 삭제됨`, `${paths.length} project(s) deleted`));
+    },
+    [projectPath, notify, tr]
+  );
+
   const handleDuplicateSelectedLayers = useCallback(
     (offset: Point = { x: 24, y: 24 }) => {
       const sources = doc.layers.filter((l) => selectedIds.includes(l.id));
@@ -957,6 +991,58 @@ export default function App() {
     },
     [doc.layers, selectedIds, commitHistory, tr]
   );
+
+  const handleGroupSelected = useCallback(() => {
+    if (selectedIds.length < 2) return;
+    const gid = uid();
+    commitHistory();
+    setDoc((prev) => ({
+      ...prev,
+      layers: prev.layers.map((l) => (selectedIds.includes(l.id) ? { ...l, groupId: gid } : l)),
+    }));
+    notify(tr('선택한 개체를 그룹으로 묶었습니다.', 'Grouped selected objects.'));
+  }, [selectedIds, commitHistory, notify, tr]);
+
+  const handleUngroupSelected = useCallback(() => {
+    const groupIds = new Set(
+      doc.layers
+        .filter((l) => selectedIds.includes(l.id) && l.groupId)
+        .map((l) => l.groupId as string)
+    );
+    if (groupIds.size === 0) return;
+    commitHistory();
+    setDoc((prev) => ({
+      ...prev,
+      layers: prev.layers.map((l) => (l.groupId && groupIds.has(l.groupId) ? { ...l, groupId: null } : l)),
+    }));
+    notify(tr('그룹을 해제했습니다.', 'Ungrouped objects.'));
+  }, [doc.layers, selectedIds, commitHistory, notify, tr]);
+
+  const handlePreviewTypographyPreset = useCallback((presetId: string) => {
+    const preset = TYPOGRAPHY_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const gid = uid();
+    const previewLayers = preset
+      .buildLayers(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2)
+      .map((l) => ({ ...l, groupId: gid }));
+    setSelectedIds([]);
+    setTypoPreview({ presetId, groupId: gid, layers: previewLayers });
+  }, []);
+
+  const handleConfirmTypoPreview = useCallback(() => {
+    if (!typoPreview) return;
+    const preset = TYPOGRAPHY_PRESETS.find((p) => p.id === typoPreview.presetId);
+    commitHistory();
+    setDoc((prev) => ({ ...prev, layers: [...prev.layers, ...typoPreview.layers] }));
+    setSelectedIds([]);
+    setTypoPreview(null);
+    notify(
+      tr(
+        `${preset?.nameKo ?? '타이포그래피'}를 그룹으로 캔버스에 적용했습니다.`,
+        `Applied ${preset?.nameEn ?? 'typography'} as a group.`
+      )
+    );
+  }, [typoPreview, commitHistory, notify, tr]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -1028,6 +1114,14 @@ export default function App() {
         }
         return;
       }
+      if (mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'g' || e.code === 'KeyG')) {
+        if (isTextEditable || bgRemoveOpen) return;
+        if (selectedIds.length >= 2) {
+          e.preventDefault();
+          handleGroupSelected();
+        }
+        return;
+      }
       if (isInput) return;
 
       if (e.key === '-' || e.key === '_') {
@@ -1055,6 +1149,7 @@ export default function App() {
         setInspectorTab('props');
       } else if (e.key === 't' || e.key === 'T') {
         setActiveTool('text');
+        setInspectorTab('text');
       } else if (
         !mod &&
         !e.altKey &&
@@ -1066,9 +1161,10 @@ export default function App() {
         const shrink = e.key === '[' || e.code === 'BracketLeft';
         const step = e.shiftKey ? 10 : 2;
         setBrushSize((prev) => clamp(prev + (shrink ? -step : step), 1, 120));
-      } else if (e.key === 'Escape' && (pendingStampId || pendingClipart)) {
+      } else if (e.key === 'Escape' && (pendingStampId || pendingClipart || typoPreview)) {
         setPendingStampId(null);
         setPendingClipart(null);
+        setTypoPreview(null);
       } else if ((e.key === 'Backspace' || e.key === 'Delete') && !marquee && selectedIds.length > 0) {
         commitHistory();
         setDoc((prev) => ({ ...prev, layers: prev.layers.filter((l) => !selectedIds.includes(l.id)) }));
@@ -1104,7 +1200,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, handleSaveProject, handleOpenProject, runWithUnsavedCheck, fitZoom, selectedIds, commitHistory, activeTool, marquee, bgRemoveOpen, pendingStampId, pendingClipart, handleDuplicateSelectedLayers]);
+  }, [handleUndo, handleRedo, handleSaveProject, handleOpenProject, runWithUnsavedCheck, fitZoom, selectedIds, commitHistory, activeTool, marquee, bgRemoveOpen, pendingStampId, pendingClipart, typoPreview, handleDuplicateSelectedLayers, handleGroupSelected]);
 
   const handleUpdateBackground = useCallback(
     (bg: BannerDocument['background'], commit = true) => {
@@ -1690,7 +1786,6 @@ export default function App() {
         onOpen={() => runWithUnsavedCheck(handleOpenProject)}
         onSave={() => { void handleSaveProject(false); }}
         onSaveAs={() => { void handleSaveProject(true); }}
-        onInsertImage={handleInsertImageClick}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onZoomIn={() => setZoom((z) => clamp(z * 1.15, 0.1, 6))}
@@ -1731,7 +1826,9 @@ export default function App() {
           onSelectTool={(tool) => {
             setPendingClipart(null);
             setActiveTool(tool);
-            if (
+            if (tool === 'text') {
+              setInspectorTab('text');
+            } else if (
               tool === 'rectangle' ||
               tool === 'ellipse' ||
               tool === 'line' ||
@@ -1792,6 +1889,11 @@ export default function App() {
           onUpdateBackground={handleUpdateBackground}
           onDuplicateLayer={handleDuplicateLayer}
           onDeleteLayer={handleDeleteLayer}
+          onGroupSelected={handleGroupSelected}
+          onUngroupSelected={handleUngroupSelected}
+          typoPreviewLayers={typoPreview?.layers ?? null}
+          onConfirmTypoPreview={handleConfirmTypoPreview}
+          onCancelTypoPreview={() => setTypoPreview(null)}
           onRequestShapeCreateModal={(kind, pt) => setShapeCreateModal({ kind, pt })}
           marquee={marquee}
           onChangeMarquee={setMarquee}
@@ -1935,6 +2037,12 @@ export default function App() {
           }}
           arrowDefaults={arrowDefaults}
           onChangeArrowDefaults={(patch) => setArrowDefaults((prev) => ({ ...prev, ...patch }))}
+          textDefaults={textDefaults}
+          textDefaultPresetId={textDefaultPresetId}
+          onChangeTextDefaults={(patch, presetId) => {
+            setTextDefaults((prev) => ({ ...prev, ...patch }));
+            if (presetId !== undefined) setTextDefaultPresetId(presetId);
+          }}
           pendingStampId={pendingStampId}
           onSelectPendingStamp={(stampId) => {
             const next = pendingStampId === stampId ? null : stampId;
@@ -1973,6 +2081,8 @@ export default function App() {
           onUpdateLayer={updateLayer}
           onDuplicateLayer={handleDuplicateLayer}
           onDeleteLayer={handleDeleteLayer}
+          onGroupSelected={handleGroupSelected}
+          onUngroupSelected={handleUngroupSelected}
           onMoveLayerOrder={(id, dir) => {
             commitHistory();
             setDoc((prev) => {
@@ -2045,7 +2155,17 @@ export default function App() {
             }));
           }}
           onCommitFont={(family, displayName, source) => {
-            if (!selectedLayer || selectedLayer.type !== 'text') return;
+            if (!selectedLayer || selectedLayer.type !== 'text') {
+              if (activeTool === 'text') {
+                setTextDefaults((prev) => ({
+                  ...prev,
+                  fontFamily: family,
+                  fontDisplayName: displayName,
+                  fontSource: source,
+                }));
+              }
+              return;
+            }
             const backup = fontBackupRef.current;
             fontBackupRef.current = null;
             setHistory((prev) => [
@@ -2175,6 +2295,8 @@ export default function App() {
           }}
           onOpenBgRemove={() => setBgRemoveOpen(true)}
           onOpenShapeImage={() => setShapeImageOpen(true)}
+          onInsertTypographyPreset={handlePreviewTypographyPreset}
+          activeTypoPreviewId={typoPreview?.presetId ?? null}
           onInsertArrowStamp={(stampId) => {
             const size = 180;
             const newLayer: CanvasLayer = {
@@ -2417,6 +2539,8 @@ export default function App() {
           }}
           onOpenFile={handleOpenProject}
           onOpenRecent={handleOpenProjectPath}
+          onRenameRecent={handleRenameRecentProject}
+          onDeleteRecent={handleDeleteRecentProjects}
           onClose={() => setStartOpen(false)}
         />
       )}

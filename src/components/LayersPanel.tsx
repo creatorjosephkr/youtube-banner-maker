@@ -11,6 +11,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Group,
   Image as ImageIcon,
   ImageMinus,
   ImagePlus,
@@ -21,6 +22,7 @@ import {
   Sticker,
   Trash2,
   Type,
+  Ungroup,
   Unlock,
 } from 'lucide-react';
 import type { BlendMode, CanvasLayer } from '../types/editor';
@@ -44,6 +46,8 @@ interface LayersPanelProps {
   onSetAsBackground?: (id: string) => void;
   onRemoveFromBackground?: () => void;
   onDeleteBackground?: () => void;
+  onGroupSelected?: () => void;
+  onUngroupSelected?: () => void;
 }
 
 const BLEND_MODES: { value: BlendMode; labelKo: string; labelEn: string }[] = [
@@ -74,6 +78,8 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   onSetAsBackground,
   onRemoveFromBackground,
   onDeleteBackground,
+  onGroupSelected,
+  onUngroupSelected,
 }) => {
   const { tr } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -315,19 +321,27 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   }}
                   onClick={(e) => {
                     if (justDraggedRef.current) return;
+                    const groupMembers = layer.groupId
+                      ? layers.filter((l) => l.groupId === layer.groupId).map((l) => l.id)
+                      : [layer.id];
                     if (e.shiftKey || e.metaKey || e.ctrlKey) {
-                      if (selected) onSelect(selectedIds.filter((x) => x !== layer.id));
-                      else onSelect([...selectedIds, layer.id]);
+                      if (selected) onSelect(selectedIds.filter((x) => !groupMembers.includes(x)));
+                      else onSelect(Array.from(new Set([...selectedIds, ...groupMembers])));
                     } else {
-                      onSelect([layer.id]);
+                      onSelect(groupMembers);
                     }
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    if (!selected) onSelect([layer.id]);
+                    if (!selected) {
+                      const groupMembers = layer.groupId
+                        ? layers.filter((l) => l.groupId === layer.groupId).map((l) => l.id)
+                        : [layer.id];
+                      onSelect(groupMembers);
+                    }
                     setCtxMenu({
                       x: Math.min(e.clientX, window.innerWidth - 190),
-                      y: Math.min(e.clientY, window.innerHeight - 160),
+                      y: Math.min(e.clientY, window.innerHeight - 200),
                       layerId: layer.id,
                     });
                   }}
@@ -522,6 +536,10 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
         if (!target) return null;
         const showSetBg = target.type === 'image' && Boolean(onSetAsBackground);
         const showRemoveBg = hasBackgroundImage && Boolean(onRemoveFromBackground);
+        const canGroup = selectedIds.length >= 2 && Boolean(onGroupSelected);
+        const canUngroup =
+          Boolean(onUngroupSelected) &&
+          layers.some((l) => selectedIds.includes(l.id) && Boolean(l.groupId));
         return (
           <div
             ref={ctxMenuRef}
@@ -529,6 +547,35 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
             style={{ left: ctxMenu.x, top: ctxMenu.y }}
             onMouseDown={(e) => e.stopPropagation()}
           >
+            {(canGroup || canUngroup) && (
+              <>
+                {canGroup && (
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onGroupSelected?.();
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <Group size={13} /> {tr('그룹으로 묶기 (⌘G)', 'Group (⌘G)')}
+                  </button>
+                )}
+                {canUngroup && (
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onUngroupSelected?.();
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <Ungroup size={13} /> {tr('그룹 해제', 'Ungroup')}
+                  </button>
+                )}
+                <div className="context-menu-divider" />
+              </>
+            )}
             {showSetBg && onSetAsBackground && (
               <button
                 type="button"

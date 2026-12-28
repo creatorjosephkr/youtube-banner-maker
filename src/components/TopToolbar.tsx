@@ -13,7 +13,6 @@ import {
   EyeOff,
   FilePlus2,
   FolderOpen,
-  ImagePlus,
   Maximize,
   Maximize2,
   MonitorPlay,
@@ -49,7 +48,6 @@ interface TopToolbarProps {
   onOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
-  onInsertImage: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onZoomIn: () => void;
@@ -80,7 +78,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onOpen,
   onSave,
   onSaveAs,
-  onInsertImage,
   onUndo,
   onRedo,
   onZoomIn,
@@ -127,11 +124,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </button>
         <button type="button" className="btn btn-sm" onClick={onSaveAs} title={tr('다른 이름으로 저장', 'Save As')}>
           {tr('다른 이름', 'Save As')}
-        </button>
-        <div className="toolbar-divider" />
-        <button type="button" className="btn btn-sm" onClick={onInsertImage} title={tr('이미지 파일 불러오기', 'Import Image Files')}>
-          <ImagePlus size={13} />
-          <span>{tr('이미지 불러오기', 'Import Image')}</span>
         </button>
       </div>
 

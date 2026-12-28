@@ -154,21 +154,24 @@ const LASSO_OPTIONS: {
   },
 ];
 
-const TOOL_ITEMS: { id: ToolMode; labelKo: string; labelEn: string; icon: React.ReactNode; titleKo: string; titleEn: string }[] = [
+const TOOL_ITEMS: { id: ToolMode | 'image' | 'clipart' | 'divider'; labelKo: string; labelEn: string; icon: React.ReactNode; titleKo: string; titleEn: string }[] = [
   { id: 'select', labelKo: '선택', labelEn: 'Select', icon: <MousePointer2 size={16} />, titleKo: '선택 / 이동 (V)', titleEn: 'Select / Move (V)' },
-  { id: 'hand', labelKo: '손', labelEn: 'Hand', icon: <Hand size={16} />, titleKo: '캔버스 이동 (Space + 드래그)', titleEn: 'Pan Canvas (Space + Drag)' },
-  { id: 'crop', labelKo: '자르기', labelEn: 'Crop', icon: <Crop size={16} />, titleKo: '선택 이미지 자르기 (C)', titleEn: 'Crop Selected Image (C)' },
-  { id: 'marqueeRect', labelKo: '사각마크', labelEn: 'Marquee', icon: <BoxSelect size={16} />, titleKo: '마크 도구 (클릭하여 종류 선택)', titleEn: 'Marquee Tools (Click to choose)' },
-  { id: 'lasso', labelKo: '올가미', labelEn: 'Lasso', icon: <Lasso size={16} />, titleKo: '올가미 도구 (클릭하여 종류 선택)', titleEn: 'Lasso Tools (Click to choose)' },
-  { id: 'pen', labelKo: '펜', labelEn: 'Pen', icon: <PenTool size={15} />, titleKo: '펜 경로 따기 (시작점/더블클릭으로 닫기)', titleEn: 'Pen Path Tool (Click start or double-click to close)' },
-  { id: 'brush', labelKo: '붓', labelEn: 'Brush', icon: <Paintbrush size={16} />, titleKo: '붓 그리기 (B)', titleEn: 'Brush Draw (B)' },
+  { id: 'image', labelKo: '이미지', labelEn: 'Image', icon: <ImagePlus size={16} />, titleKo: '이미지 불러오기', titleEn: 'Import Image' },
   { id: 'text', labelKo: '텍스트', labelEn: 'Text', icon: <Type size={16} />, titleKo: '텍스트 추가 (T)', titleEn: 'Add Text (T)' },
+  { id: 'clipart', labelKo: '클립', labelEn: 'Clip', icon: <Sticker size={16} />, titleKo: '클립아트 추가 및 사용자 등록', titleEn: 'Add & Upload Clipart' },
+  { id: 'arrow', labelKo: '화살표', labelEn: 'Arrow', icon: <ArrowUpRight size={16} />, titleKo: '화살표 그리기', titleEn: 'Draw Arrow' },
   { id: 'rectangle', labelKo: '사각', labelEn: 'Rect', icon: <Square size={15} />, titleKo: '사각형 그리기', titleEn: 'Draw Rectangle' },
   { id: 'ellipse', labelKo: '원', labelEn: 'Oval', icon: <Circle size={15} />, titleKo: '원/타원 그리기', titleEn: 'Draw Ellipse' },
   { id: 'line', labelKo: '선', labelEn: 'Line', icon: <Minus size={16} />, titleKo: '직선 그리기', titleEn: 'Draw Line' },
   { id: 'polyline', labelKo: '꺾은선', labelEn: 'Poly', icon: <Waypoints size={15} />, titleKo: '꺾은선 그리기 (더블클릭/Enter 종료)', titleEn: 'Draw Polyline (Double-click / Enter to finish)' },
-  { id: 'arrow', labelKo: '화살표', labelEn: 'Arrow', icon: <ArrowUpRight size={16} />, titleKo: '화살표 그리기', titleEn: 'Draw Arrow' },
   { id: 'curvedArrow', labelKo: '곡선', labelEn: 'Curve', icon: <Spline size={15} />, titleKo: '자유 곡선 화살표 그리기', titleEn: 'Draw Curved Arrow' },
+  { id: 'marqueeRect', labelKo: '사각마크', labelEn: 'Marquee', icon: <BoxSelect size={16} />, titleKo: '마크 도구 (클릭하여 종류 선택)', titleEn: 'Marquee Tools (Click to choose)' },
+  { id: 'lasso', labelKo: '올가미', labelEn: 'Lasso', icon: <Lasso size={16} />, titleKo: '올가미 도구 (클릭하여 종류 선택)', titleEn: 'Lasso Tools (Click to choose)' },
+  { id: 'brush', labelKo: '붓', labelEn: 'Brush', icon: <Paintbrush size={16} />, titleKo: '붓 그리기 (B)', titleEn: 'Brush Draw (B)' },
+  { id: 'divider', labelKo: '', labelEn: '', icon: null, titleKo: '', titleEn: '' },
+  { id: 'crop', labelKo: '자르기', labelEn: 'Crop', icon: <Crop size={16} />, titleKo: '선택 이미지 자르기 (C)', titleEn: 'Crop Selected Image (C)' },
+  { id: 'pen', labelKo: '펜', labelEn: 'Pen', icon: <PenTool size={15} />, titleKo: '펜 경로 따기 (시작점/더블클릭으로 닫기)', titleEn: 'Pen Path Tool (Click start or double-click to close)' },
+  { id: 'hand', labelKo: '손', labelEn: 'Hand', icon: <Hand size={16} />, titleKo: '캔버스 이동 (Space + 드래그)', titleEn: 'Pan Canvas (Space + Drag)' },
 ];
 
 export const LeftToolRail: React.FC<LeftToolRailProps> = ({
@@ -284,6 +287,39 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   return (
     <aside className="left-rail">
       {TOOL_ITEMS.map((t) => {
+        if (t.id === 'divider') {
+          return <div key="tool-divider" style={{ width: '70%', height: 1, background: 'var(--border)', margin: '3px 0' }} />;
+        }
+        if (t.id === 'image') {
+          return (
+            <button
+              key="image"
+              type="button"
+              className="tool-btn"
+              style={{ height: 40 }}
+              onClick={onInsertImage}
+              title={tr(t.titleKo, t.titleEn)}
+            >
+              {t.icon}
+              <span className="tool-label">{tr(t.labelKo, t.labelEn)}</span>
+            </button>
+          );
+        }
+        if (t.id === 'clipart') {
+          return (
+            <button
+              key="clipart"
+              type="button"
+              className={`tool-btn ${activeTool === 'clipart' ? 'active' : ''}`}
+              style={{ height: 40 }}
+              onClick={onOpenClipart}
+              title={tr(t.titleKo, t.titleEn)}
+            >
+              {t.icon}
+              <span className="tool-label">{tr(t.labelKo, t.labelEn)}</span>
+            </button>
+          );
+        }
         if (t.id === 'marqueeRect') {
           return (
             <button
@@ -397,7 +433,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
               setLassoMenuOpen(false);
               setMarqueeMenuOpen(false);
               setPenMenuOpen(false);
-              onSelectTool(t.id);
+              onSelectTool(t.id as ToolMode);
             }}
             title={tr(t.titleKo, t.titleEn)}
           >
@@ -597,27 +633,6 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
           })}
         </div>
       )}
-      <div style={{ width: '70%', height: 1, background: 'var(--border)', margin: '3px 0' }} />
-      <button
-        type="button"
-        className="tool-btn"
-        style={{ height: 40 }}
-        onClick={onInsertImage}
-        title={tr('이미지 불러오기', 'Import Image')}
-      >
-        <ImagePlus size={16} />
-        <span className="tool-label">{tr('이미지', 'Image')}</span>
-      </button>
-      <button
-        type="button"
-        className={`tool-btn ${activeTool === 'clipart' ? 'active' : ''}`}
-        style={{ height: 40 }}
-        onClick={onOpenClipart}
-        title={tr('클립아트 추가 및 사용자 등록', 'Add & Upload Clipart')}
-      >
-        <Sticker size={16} />
-        <span className="tool-label">{tr('클립', 'Clip')}</span>
-      </button>
     </aside>
   );
 };

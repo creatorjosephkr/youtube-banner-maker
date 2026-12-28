@@ -268,10 +268,18 @@ export interface TextStyleConfig {
   boxBorderPosition?: 'inside' | 'center' | 'outside';
 }
 
+export interface TextDistortCorners {
+  nw: Point; // normalized offset relative to (width, height) from default (-w/2, -h/2)
+  ne: Point; // normalized offset relative to (width, height) from default (+w/2, -h/2)
+  se: Point; // normalized offset relative to (width, height) from default (+w/2, +h/2)
+  sw: Point; // normalized offset relative to (width, height) from default (-w/2, +h/2)
+}
+
 export interface TextLayerProps {
   text: string;
   presetId: string; // 'none' or preset id
   style: TextStyleConfig;
+  distort?: TextDistortCorners | null;
 }
 
 export interface ClipartLayerProps {

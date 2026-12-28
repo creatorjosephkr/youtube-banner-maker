@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   ImageMinus,
   ImagePlus,
+  Italic,
   Layers,
   Maximize,
   Plus,
@@ -21,6 +22,7 @@ import {
   Type,
 } from 'lucide-react';
 import { BUILTIN_TEXT_PRESETS } from '../data/defaultPresets';
+import { TYPOGRAPHY_PRESETS, getAllTypographyPresetFontFamilies } from '../data/typographyPresets';
 import { ARROW_STAMPS } from '../data/arrowStamps';
 import {
   CANVAS_HEIGHT,
@@ -33,9 +35,11 @@ import {
   type CanvasLayer,
   type ShapeImageAdjustments,
   type TextPreset,
+  type TextStyleConfig,
 } from '../types/editor';
 import { PHOTO_COLOR_PRESETS } from '../utils/shapeImageAdjust';
 import { computeAutoTextBounds, resolveTextShadow } from '../utils/canvasRender';
+import { ensureFontLoaded } from '../utils/fontLoader';
 import { parseColor, rgbaToCss, rgbaToHex } from '../utils/color';
 import { ColorPickerButton } from './PhotoshopColorPicker';
 import { EditableNumberInput, EditableTextInput } from './EditableInputs';
@@ -71,6 +75,9 @@ interface RightInspectorProps {
     arrowStart: ArrowStartStyle;
     arrowEnd: ArrowEndStyle;
   }>) => void;
+  textDefaults: TextStyleConfig;
+  textDefaultPresetId: string;
+  onChangeTextDefaults: (patch: Partial<TextStyleConfig>, presetId?: string) => void;
   pendingStampId?: string | null;
   onSelectPendingStamp?: (stampId: string | null) => void;
   selectedIds: string[];
@@ -84,6 +91,8 @@ interface RightInspectorProps {
   onSetAsBackground: (id: string) => void;
   onRemoveFromBackground: () => void;
   onDeleteBackground: () => void;
+  onGroupSelected?: () => void;
+  onUngroupSelected?: () => void;
   onSelectLayers: (ids: string[]) => void;
   onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commit?: boolean) => void;
   onDuplicateLayer: (id: string) => void;
@@ -100,6 +109,8 @@ interface RightInspectorProps {
   onDeleteGoogleFont?: (family: string) => Promise<void>;
   onOpenBgRemove: () => void;
   onOpenShapeImage: () => void;
+  onInsertTypographyPreset: (presetId: string) => void;
+  activeTypoPreviewId?: string | null;
   onInsertArrowStamp: (stampId: string) => void;
   onSaveTextPreset: (name: string, style: TextPreset['style']) => void;
   onDeleteTextPreset: (id: string) => void;
@@ -124,6 +135,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onChangeBrush,
   arrowDefaults,
   onChangeArrowDefaults,
+  textDefaults,
+  textDefaultPresetId,
+  onChangeTextDefaults,
   pendingStampId = null,
   onSelectPendingStamp,
   selectedIds,
@@ -137,6 +151,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onSetAsBackground,
   onRemoveFromBackground,
   onDeleteBackground,
+  onGroupSelected,
+  onUngroupSelected,
   onSelectLayers,
   onUpdateLayer,
   onDuplicateLayer,
@@ -153,6 +169,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onDeleteGoogleFont,
   onOpenBgRemove,
   onOpenShapeImage,
+  onInsertTypographyPreset,
+  activeTypoPreviewId = null,
   onInsertArrowStamp,
   onSaveTextPreset,
   onDeleteTextPreset,
@@ -167,6 +185,21 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 }) => {
   const { lang, tr } = useI18n();
   const [newPresetName, setNewPresetName] = useState('');
+  const [, setTypoFontTick] = useState(0);
+
+  useEffect(() => {
+    if (tab !== 'text') return;
+    let active = true;
+    const families = getAllTypographyPresetFontFamilies();
+    Promise.all(families.map((f) => ensureFontLoaded(f))).then((results) => {
+      if (active && results.some(Boolean)) {
+        setTypoFontTick((t) => t + 1);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
   const layer = doc.layers.find((l) => l.id === selectedIds[0]) ?? null;
   const allPresets = [...BUILTIN_TEXT_PRESETS, ...userTextPresets];
 
@@ -1845,31 +1878,185 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
         )}
 
         {/* === TEXT TAB === */}
-        {tab === 'text' && (
-          <>
-            {layer?.type !== 'text' ? (
-              <div className="panel-card" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 20 }}>
-                {tr(
-                  '텍스트 레이어를 선택하거나 좌측 텍스트(T) 도구로 캔버스에 문구를 추가하세요.',
-                  'Select a text layer or use the Text (T) tool on the left to add text.'
-                )}
+        {tab === 'text' && (() => {
+          const isTextLayer = layer?.type === 'text';
+          const showTextProps = isTextLayer || activeTool === 'text';
+          const textStyle = isTextLayer ? layer.props.style : textDefaults;
+          const textPresetId = isTextLayer ? layer.props.presetId : textDefaultPresetId;
+          const updateTextStyle = (
+            patch: Partial<TextStyleConfig>,
+            opts?: { commit?: boolean; autoBounds?: boolean; shrinkWidth?: boolean; presetId?: string }
+          ) => {
+            if (isTextLayer) {
+              const nextStyle = { ...layer.props.style, ...patch };
+              const bounds = opts?.autoBounds
+                ? computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: opts.shrinkWidth ?? false })
+                : {};
+              onUpdateLayer(
+                layer.id,
+                {
+                  ...bounds,
+                  props: {
+                    ...layer.props,
+                    ...(opts?.presetId !== undefined ? { presetId: opts.presetId } : {}),
+                    style: nextStyle,
+                  },
+                },
+                opts?.commit
+              );
+            } else {
+              onChangeTextDefaults(patch, opts?.presetId);
+            }
+          };
+
+          const renderTypographyGallery = (order?: number) => (
+            <div className="panel-card" style={order !== undefined ? { order } : undefined}>
+              <div className="panel-card-title">
+                {tr(`타이포그래피 조합 (${TYPOGRAPHY_PRESETS.length})`, `Typography Templates (${TYPOGRAPHY_PRESETS.length})`)}
               </div>
-            ) : (
-              <>
-                <div className="panel-card">
-                  <div className="panel-card-title">{tr('내용', 'Content')}</div>
-                  <textarea
-                    className="textarea"
-                    rows={3}
-                    value={layer.props.text}
-                    placeholder={tr('텍스트를 입력하세요', 'Enter your text')}
-                    onChange={(e) => {
-                      const nextText = e.target.value;
-                      const bounds = computeAutoTextBounds(layer, nextText, layer.props.style, { shrinkWidth: true });
-                      onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, text: nextText } });
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gridAutoRows: 'max-content',
+                  alignContent: 'start',
+                  gap: 6,
+                  maxHeight: 294,
+                  overflowY: 'auto',
+                  paddingRight: 2,
+                }}
+              >
+                {TYPOGRAPHY_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={lang === 'ko' ? `${preset.nameKo} 추가` : `Add ${preset.nameEn}`}
+                    onClick={() => onInsertTypographyPreset(preset.id)}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      height: 92,
+                      minHeight: 92,
+                      flexShrink: 0,
+                      padding: 0,
+                      borderRadius: 6,
+                      border:
+                        activeTypoPreviewId === preset.id
+                          ? '2px solid var(--accent)'
+                          : '1px solid var(--border-strong)',
+                      background: 'var(--bg-elevated)',
+                      overflow: 'hidden',
+                      cursor: 'pointer',
+                      textAlign: 'center',
+                      transition: 'border-color 0.15s, transform 0.1s',
                     }}
-                  />
+                  >
+                    <div
+                      style={{
+                        width: '100%',
+                        height: 66,
+                        flexShrink: 0,
+                        background: preset.cardBg,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 1,
+                        padding: '4px 6px',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {preset.previewRows.map((row, ri) => (
+                        <div
+                          key={ri}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 3,
+                            lineHeight: 1.05,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {row.map((seg, si) => (
+                            <span
+                              key={si}
+                              style={{
+                                color: seg.color,
+                                fontFamily: seg.fontFamily ? `"${seg.fontFamily}", "Noto Sans KR", sans-serif` : undefined,
+                                fontSize: seg.fontSize,
+                                fontWeight: seg.fontWeight ?? 800,
+                                fontStyle: seg.italic ? 'italic' : 'normal',
+                                letterSpacing: seg.letterSpacing ?? -0.5,
+                                background: seg.boxBg,
+                                border: seg.boxBorder,
+                                borderRadius: seg.boxRadius ?? 0,
+                                padding: seg.boxPadding,
+                                textShadow: seg.shadowColor,
+                                WebkitTextStroke: seg.strokeColor ? `0.8px ${seg.strokeColor}` : undefined,
+                                transform: `translate(${seg.offsetX ?? 0}px, ${seg.offsetY ?? 0}px) rotate(${seg.rotate ?? 0}deg)`,
+                                display: 'inline-block',
+                              }}
+                            >
+                              {seg.text}
+                            </span>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        color: 'var(--text-secondary)',
+                        padding: '4px 6px',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {lang === 'ko' ? preset.nameKo : preset.nameEn}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+
+          if (!showTextProps) {
+            return (
+              <>
+                <div className="panel-card" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 16 }}>
+                  {tr(
+                    '텍스트 레이어를 선택하거나 아래 타이포그래피 조합을 클릭해 바로 추가하세요.',
+                    'Select a text layer or click a typography template below to insert.'
+                  )}
                 </div>
+                {renderTypographyGallery()}
+              </>
+            );
+          }
+
+          return (
+              <>
+                {isTextLayer && (
+                  <div className="panel-card">
+                    <div className="panel-card-title">{tr('내용', 'Content')}</div>
+                    <textarea
+                      className="textarea"
+                      rows={3}
+                      value={layer.props.text}
+                      placeholder={tr('텍스트를 입력하세요', 'Enter your text')}
+                      onChange={(e) => {
+                        const nextText = e.target.value;
+                        const bounds = computeAutoTextBounds(layer, nextText, layer.props.style, { shrinkWidth: true });
+                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, text: nextText } });
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* Typography Templates */}
+                {renderTypographyGallery(3)}
 
                 {/* Text Style Presets */}
                 <div className="panel-card" style={{ order: 4 }}>
@@ -1882,7 +2069,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           <button
                             type="button"
                             title={pName}
-                            className={`btn btn-sm ${layer.props.presetId === preset.id ? 'btn-active' : ''}`}
+                            className={`btn btn-sm ${textPresetId === preset.id ? 'btn-active' : ''}`}
                             style={{
                               flex: 1,
                               minWidth: 0,
@@ -1890,19 +2077,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               padding: '0 6px',
                               justifyContent: 'center',
                             }}
-                            onClick={() =>
-                              onUpdateLayer(
-                                layer.id,
-                                {
-                                  props: {
-                                    ...layer.props,
-                                    presetId: preset.id,
-                                    style: { ...layer.props.style, ...preset.style },
-                                  },
-                                },
-                                true
-                              )
-                            }
+                            onClick={() => updateTextStyle({ ...preset.style }, { commit: true, presetId: preset.id })}
                           >
                             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {pName}
@@ -1934,7 +2109,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         e.stopPropagation();
                         if (e.key === 'Enter' && newPresetName.trim()) {
                           e.preventDefault();
-                          onSaveTextPreset(newPresetName.trim(), { ...layer.props.style });
+                          onSaveTextPreset(newPresetName.trim(), { ...textStyle });
                           setNewPresetName('');
                           e.currentTarget.blur();
                         }
@@ -1945,7 +2120,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       className="btn btn-sm btn-primary"
                       disabled={!newPresetName.trim()}
                       onClick={() => {
-                        onSaveTextPreset(newPresetName.trim(), { ...layer.props.style });
+                        onSaveTextPreset(newPresetName.trim(), { ...textStyle });
                         setNewPresetName('');
                       }}
                     >
@@ -1959,8 +2134,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <div className="panel-card-title">{tr('폰트 · 크기', 'Font & Size')}</div>
                   <FontDropdown
                     embeddedCategories={embeddedFonts}
-                    currentFamily={layer.props.style.fontFamily}
-                    currentDisplayName={layer.props.style.fontDisplayName || layer.props.style.fontFamily}
+                    currentFamily={textStyle.fontFamily}
+                    currentDisplayName={textStyle.fontDisplayName || textStyle.fontFamily}
                     onPreviewFont={onPreviewFont}
                     onCommitFont={onCommitFont}
                     onCancelPreview={onCancelFontPreview}
@@ -1971,46 +2146,70 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <div className="slider-header">
                       <span>{tr('글자 크기', 'Font Size')}</span>
                       <EditableNumberInput
-                        value={layer.props.style.fontSize}
+                        value={textStyle.fontSize}
                         min={12}
                         max={600}
                         style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
-                        onCommit={(val) => {
-                          const nextStyle = { ...layer.props.style, fontSize: val };
-                          const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                          onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } }, true);
-                        }}
+                        onCommit={(val) => updateTextStyle({ fontSize: val }, { commit: true, autoBounds: true, shrinkWidth: false })}
                       />
                     </div>
                     <input
                       type="range"
                       min={12}
-                      max={Math.max(280, layer.props.style.fontSize)}
-                      value={layer.props.style.fontSize}
-                      onChange={(e) => {
-                        const nextStyle = { ...layer.props.style, fontSize: Number(e.target.value) };
-                        const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } });
-                      }}
+                      max={Math.max(280, textStyle.fontSize)}
+                      value={textStyle.fontSize}
+                      onChange={(e) => updateTextStyle({ fontSize: Number(e.target.value) }, { autoBounds: true, shrinkWidth: false })}
                     />
                   </div>
                   <div className="field-row">
                     <span className="field-label">{tr('글자 굵기', 'Font Weight')}</span>
-                    <select
-                      className="select"
-                      value={layer.props.style.fontWeight}
-                      onChange={(e) =>
-                        onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, fontWeight: Number(e.target.value) } } }, true)
-                      }
-                    >
-                      <option value={300}>Light (300)</option>
-                      <option value={400}>Regular (400)</option>
-                      <option value={500}>Medium (500)</option>
-                      <option value={700}>Bold (700)</option>
-                      <option value={800}>ExtraBold (800)</option>
-                      <option value={900}>Black (900)</option>
-                    </select>
+                    <div style={{ display: 'flex', gap: 4, flex: 1 }}>
+                      <select
+                        className="select"
+                        style={{ flex: 1 }}
+                        value={textStyle.fontWeight}
+                        onChange={(e) => updateTextStyle({ fontWeight: Number(e.target.value) }, { commit: true })}
+                      >
+                        <option value={300}>Light (300)</option>
+                        <option value={400}>Regular (400)</option>
+                        <option value={500}>Medium (500)</option>
+                        <option value={700}>Bold (700)</option>
+                        <option value={800}>ExtraBold (800)</option>
+                        <option value={900}>Black (900)</option>
+                      </select>
+                      <button
+                        type="button"
+                        title={tr('기울임 (Italic)', 'Italic')}
+                        aria-label={tr('기울임 (Italic)', 'Italic')}
+                        className={`btn btn-sm ${textStyle.italic ? 'btn-active' : ''}`}
+                        style={{ width: 32, padding: 0, flexShrink: 0 }}
+                        onClick={() => updateTextStyle({ italic: !textStyle.italic }, { commit: true })}
+                      >
+                        <Italic size={14} />
+                      </button>
+                    </div>
                   </div>
+                  {isTextLayer && (
+                    <div className="slider-row">
+                      <div className="slider-header">
+                        <span>{tr('회전 각도', 'Rotation')}</span>
+                        <EditableNumberInput
+                          value={Math.round(layer.rotation ?? 0)}
+                          min={-180}
+                          max={180}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          onCommit={(val) => onUpdateLayer(layer.id, { rotation: val }, true)}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        value={Math.round(layer.rotation ?? 0)}
+                        onChange={(e) => onUpdateLayer(layer.id, { rotation: Number(e.target.value) })}
+                      />
+                    </div>
+                  )}
                   <div className="field-row">
                     <span className="field-label">{tr('정렬', 'Align')}</span>
                     <div className="grid-4" style={{ gap: 4 }}>
@@ -2027,9 +2226,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           type="button"
                           title={label}
                           aria-label={label}
-                          className={`btn btn-sm ${layer.props.style.align === id ? 'btn-active' : ''}`}
+                          className={`btn btn-sm ${textStyle.align === id ? 'btn-active' : ''}`}
                           style={{ padding: '0 8px' }}
-                          onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, align: id } } }, true)}
+                          onClick={() => updateTextStyle({ align: id }, { commit: true })}
                         >
                           <Icon size={14} />
                         </button>
@@ -2040,43 +2239,31 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <div className="slider-header">
                       <span>{tr('자간', 'Letter Spacing')}</span>
                       <EditableNumberInput
-                        value={layer.props.style.letterSpacing}
+                        value={textStyle.letterSpacing}
                         min={-15}
                         max={40}
                         style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
-                        onCommit={(val) => {
-                          const nextStyle = { ...layer.props.style, letterSpacing: val };
-                          const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                          onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } }, true);
-                        }}
+                        onCommit={(val) => updateTextStyle({ letterSpacing: val }, { commit: true, autoBounds: true, shrinkWidth: false })}
                       />
                     </div>
                     <input
                       type="range"
                       min={-15}
                       max={40}
-                      value={layer.props.style.letterSpacing}
-                      onChange={(e) => {
-                        const nextStyle = { ...layer.props.style, letterSpacing: Number(e.target.value) };
-                        const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } });
-                      }}
+                      value={textStyle.letterSpacing}
+                      onChange={(e) => updateTextStyle({ letterSpacing: Number(e.target.value) }, { autoBounds: true, shrinkWidth: false })}
                     />
                   </div>
                   <div className="slider-row">
                     <div className="slider-header">
                       <span>{tr('줄간격', 'Line Height')}</span>
                       <EditableNumberInput
-                        value={Number((layer.props.style.lineHeight ?? 1.2).toFixed(2))}
+                        value={Number((textStyle.lineHeight ?? 1.2).toFixed(2))}
                         min={0.5}
                         max={3}
                         allowFloat
                         style={{ width: 54, padding: '2px 5px', fontSize: 11 }}
-                        onCommit={(val) => {
-                          const nextStyle = { ...layer.props.style, lineHeight: val };
-                          const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                          onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } }, true);
-                        }}
+                        onCommit={(val) => updateTextStyle({ lineHeight: val }, { commit: true, autoBounds: true, shrinkWidth: false })}
                       />
                     </div>
                     <input
@@ -2084,12 +2271,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       min={0.5}
                       max={3}
                       step={0.05}
-                      value={layer.props.style.lineHeight ?? 1.2}
-                      onChange={(e) => {
-                        const nextStyle = { ...layer.props.style, lineHeight: Number(e.target.value) };
-                        const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } });
-                      }}
+                      value={textStyle.lineHeight ?? 1.2}
+                      onChange={(e) => updateTextStyle({ lineHeight: Number(e.target.value) }, { autoBounds: true, shrinkWidth: false })}
                     />
                   </div>
                 </div>
@@ -2100,17 +2283,17 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <div className="field-row">
                     <span className="field-label">{tr('글자색', 'Text Color')}</span>
                     <ColorPickerButton
-                      color={layer.props.style.color}
-                      onChange={(c) => onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, color: c } } })}
+                      color={textStyle.color}
+                      onChange={(c) => updateTextStyle({ color: c })}
                       favorites={favoriteColors}
                       onAddFavorite={onAddFavoriteColor}
                       onRemoveFavorite={onRemoveFavoriteColor}
                     />
                   </div>
                   {(() => {
-                    const parsedText = parseColor(layer.props.style.color || '#FFFFFF');
+                    const parsedText = parseColor(textStyle.color || '#FFFFFF');
                     const textColorOpacity =
-                      layer.props.style.colorOpacity !== undefined ? layer.props.style.colorOpacity : parsedText.a;
+                      textStyle.colorOpacity !== undefined ? textStyle.colorOpacity : parsedText.a;
                     return (
                       <div className="slider-row">
                         <div className="slider-header">
@@ -2120,13 +2303,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             min={0}
                             max={100}
                             style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
-                            onCommit={(val) =>
-                              onUpdateLayer(
-                                layer.id,
-                                { props: { ...layer.props, style: { ...layer.props.style, colorOpacity: val / 100 } } },
-                                true
-                              )
-                            }
+                            onCommit={(val) => updateTextStyle({ colorOpacity: val / 100 }, { commit: true })}
                           />
                         </div>
                         <input
@@ -2134,11 +2311,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           min={0}
                           max={100}
                           value={Math.round(textColorOpacity * 100)}
-                          onChange={(e) =>
-                            onUpdateLayer(layer.id, {
-                              props: { ...layer.props, style: { ...layer.props.style, colorOpacity: Number(e.target.value) / 100 } },
-                            })
-                          }
+                          onChange={(e) => updateTextStyle({ colorOpacity: Number(e.target.value) / 100 })}
                         />
                       </div>
                     );
@@ -2147,18 +2320,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <span>{tr('그라데이션 채우기', 'Gradient Fill')}</span>
                     <input
                       type="checkbox"
-                      checked={layer.props.style.useGradient}
-                      onChange={(e) =>
-                        onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, useGradient: e.target.checked } } }, true)
-                      }
+                      checked={textStyle.useGradient}
+                      onChange={(e) => updateTextStyle({ useGradient: e.target.checked }, { commit: true })}
                     />
                   </label>
-                  {layer.props.style.useGradient && (
+                  {textStyle.useGradient && (
                     <div className="field-row">
                       <span className="field-label">{tr('끝색', 'End Color')}</span>
                       <ColorPickerButton
-                        color={layer.props.style.gradientColorEnd}
-                        onChange={(c) => onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, gradientColorEnd: c } } })}
+                        color={textStyle.gradientColorEnd}
+                        onChange={(c) => updateTextStyle({ gradientColorEnd: c })}
                         favorites={favoriteColors}
                         onAddFavorite={onAddFavoriteColor}
                         onRemoveFavorite={onRemoveFavoriteColor}
@@ -2170,19 +2341,17 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <span>{tr('외곽선', 'Stroke')}</span>
                     <input
                       type="checkbox"
-                      checked={layer.props.style.strokeEnabled}
-                      onChange={(e) =>
-                        onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, strokeEnabled: e.target.checked } } }, true)
-                      }
+                      checked={textStyle.strokeEnabled}
+                      onChange={(e) => updateTextStyle({ strokeEnabled: e.target.checked }, { commit: true })}
                     />
                   </label>
-                  {layer.props.style.strokeEnabled && (
+                  {textStyle.strokeEnabled && (
                     <>
                       <div className="field-row">
                         <span className="field-label">{tr('외곽선 색', 'Stroke Color')}</span>
                         <ColorPickerButton
-                          color={layer.props.style.strokeColor}
-                          onChange={(c) => onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, strokeColor: c } } })}
+                          color={textStyle.strokeColor}
+                          onChange={(c) => updateTextStyle({ strokeColor: c })}
                           favorites={favoriteColors}
                           onAddFavorite={onAddFavoriteColor}
                           onRemoveFavorite={onRemoveFavoriteColor}
@@ -2192,23 +2361,19 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         <div className="slider-header">
                           <span>{tr('외곽선 두께', 'Stroke Width')}</span>
                           <EditableNumberInput
-                            value={layer.props.style.strokeWidth}
+                            value={textStyle.strokeWidth}
                             min={1}
                             max={24}
                             style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
-                            onCommit={(val) =>
-                              onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, strokeWidth: val } } }, true)
-                            }
+                            onCommit={(val) => updateTextStyle({ strokeWidth: val }, { commit: true })}
                           />
                         </div>
                         <input
                           type="range"
                           min={1}
                           max={24}
-                          value={layer.props.style.strokeWidth}
-                          onChange={(e) =>
-                            onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, strokeWidth: Number(e.target.value) } } })
-                          }
+                          value={textStyle.strokeWidth}
+                          onChange={(e) => updateTextStyle({ strokeWidth: Number(e.target.value) })}
                         />
                       </div>
                     </>
@@ -2218,19 +2383,19 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <span>{tr('그림자', 'Shadow')}</span>
                     <input
                       type="checkbox"
-                      checked={layer.props.style.shadowEnabled}
+                      checked={textStyle.shadowEnabled}
                       onChange={(e) => {
                         const checked = e.target.checked;
-                        const nextStyle = { ...layer.props.style, shadowEnabled: checked };
-                        if (checked && nextStyle.shadowAngle === undefined) {
-                          nextStyle.shadowAngle = 45;
+                        const patch: Partial<TextStyleConfig> = { shadowEnabled: checked };
+                        if (checked && textStyle.shadowAngle === undefined) {
+                          patch.shadowAngle = 45;
                         }
-                        onUpdateLayer(layer.id, { props: { ...layer.props, style: nextStyle } }, true);
+                        updateTextStyle(patch, { commit: true });
                       }}
                     />
                   </label>
-                  {layer.props.style.shadowEnabled && (() => {
-                    const sh = resolveTextShadow(layer.props.style);
+                  {textStyle.shadowEnabled && (() => {
+                    const sh = resolveTextShadow(textStyle);
                     const updateShadow = (
                       patch: Partial<{
                         mode: 'directional' | 'ambient';
@@ -2254,26 +2419,19 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       const rad = (nextAngle * Math.PI) / 180;
                       const ox = nextMode === 'ambient' ? 0 : Math.round(Math.cos(rad) * nextDistance);
                       const oy = nextMode === 'ambient' ? 0 : Math.round(Math.sin(rad) * nextDistance);
-                      onUpdateLayer(
-                        layer.id,
+                      updateTextStyle(
                         {
-                          props: {
-                            ...layer.props,
-                            style: {
-                              ...layer.props.style,
-                              shadowMode: nextMode,
-                              shadowColor: nextColor,
-                              shadowOpacity: nextOpacity,
-                              shadowDistance: nextDistance,
-                              shadowSize: nextSize,
-                              shadowAngle: nextAngle,
-                              shadowBlur: nextBlur,
-                              shadowOffsetX: ox,
-                              shadowOffsetY: oy,
-                            },
-                          },
+                          shadowMode: nextMode,
+                          shadowColor: nextColor,
+                          shadowOpacity: nextOpacity,
+                          shadowDistance: nextDistance,
+                          shadowSize: nextSize,
+                          shadowAngle: nextAngle,
+                          shadowBlur: nextBlur,
+                          shadowOffsetX: ox,
+                          shadowOffsetY: oy,
                         },
-                        commit
+                        { commit }
                       );
                     };
                     return (
@@ -2418,14 +2576,12 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <span>{tr('배경 박스', 'Background Box')}</span>
                     <input
                       type="checkbox"
-                      checked={layer.props.style.boxEnabled}
-                      onChange={(e) =>
-                        onUpdateLayer(layer.id, { props: { ...layer.props, style: { ...layer.props.style, boxEnabled: e.target.checked } } }, true)
-                      }
+                      checked={textStyle.boxEnabled}
+                      onChange={(e) => updateTextStyle({ boxEnabled: e.target.checked }, { commit: true })}
                     />
                   </label>
-                  {layer.props.style.boxEnabled && (() => {
-                    const st = layer.props.style;
+                  {textStyle.boxEnabled && (() => {
+                    const st = textStyle;
                     const parsedBox = parseColor(st.boxColor || '#E62E2D');
                     const boxColorHex = rgbaToHex({ r: parsedBox.r, g: parsedBox.g, b: parsedBox.b, a: 1 }, false);
                     const boxOpacity = st.boxOpacity !== undefined ? st.boxOpacity : parsedBox.a;
@@ -2435,9 +2591,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     const borderStyle = st.boxBorderStyle ?? 'solid';
                     const borderPos = st.boxBorderPosition ?? 'center';
                     const updateBoxStyle = (patch: Partial<typeof st>, commit = false) => {
-                      const nextStyle = { ...st, ...patch };
-                      const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                      onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } }, commit);
+                      updateTextStyle(patch, { commit, autoBounds: true, shrinkWidth: false });
                     };
                     return (
                       <div
@@ -2723,9 +2877,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   })()}
                 </div>
               </>
-            )}
-          </>
-        )}
+          );
+        })()}
 
         {/* === LAYERS TAB === */}
         {tab === 'layers' && (
@@ -2746,6 +2899,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             onSetAsBackground={onSetAsBackground}
             onRemoveFromBackground={onRemoveFromBackground}
             onDeleteBackground={onDeleteBackground}
+            onGroupSelected={onGroupSelected}
+            onUngroupSelected={onUngroupSelected}
           />
         )}
       </div>

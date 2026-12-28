@@ -201,6 +201,8 @@ pub fn run() {
             settings::save_settings,
             settings::add_recent_project,
             settings::refresh_recent_projects,
+            settings::delete_recent_projects,
+            settings::rename_recent_project,
             settings::get_platform_info,
             fonts::list_embedded_fonts,
             fonts::download_google_font,

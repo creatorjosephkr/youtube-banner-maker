@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Copy, ImageMinus, ImagePlus, Trash2, Upload } from 'lucide-react';
+import { Copy, Group, ImageMinus, ImagePlus, Trash2, Ungroup, Upload } from 'lucide-react';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -14,12 +14,20 @@ import {
   type Point,
   type SafeZoneOptions,
   type ShapeKind,
+  type TextDistortCorners,
   type ToolMode,
 } from '../types/editor';
 import { clamp, parseColor } from '../utils/color';
 import { computeAutoTextBounds, getTextBoxPadding, renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureDocumentFontsLoaded } from '../utils/fontLoader';
 import { combineMarquee, marqueeBounds, pointInMarquee, pointInPolygon, scaleMarquee, translateMarquee } from '../utils/marquee';
+import {
+  getTextDistortedCornersDoc,
+  getTextDistortedCornersLocal,
+  isTextDistorted,
+  normalizeDistortCorners,
+  type CornerKey,
+} from '../utils/perspective';
 import { getArrowStampDef } from '../data/arrowStamps';
 import { MarqueeUnifiedOverlay } from './MarqueeUnifiedOverlay';
 import {
@@ -61,6 +69,11 @@ interface CanvasViewportProps {
   onUpdateBackground: (bg: BannerDocument['background'], commit?: boolean) => void;
   onDuplicateLayer: (layerId: string, offset?: Point) => string | null;
   onDeleteLayer: (layerId: string) => void;
+  onGroupSelected?: () => void;
+  onUngroupSelected?: () => void;
+  typoPreviewLayers?: CanvasLayer[] | null;
+  onConfirmTypoPreview?: () => void;
+  onCancelTypoPreview?: () => void;
   onRequestShapeCreateModal?: (kind: 'rectangle' | 'ellipse', pt: Point) => void;
   onApplyPathCutout?: (points: Point[], closed?: boolean) => void;
   marquee?: MarqueeSelection | null;
@@ -99,6 +112,14 @@ type DragAction =
     }
   | { kind: 'boxSelect'; startDoc: Point; curDoc: Point; additive: boolean; baseSelectedIds: string[] }
   | { kind: 'resize'; layerId: string; handle: string; startDoc: Point; orig: { x: number; y: number; w: number; h: number }; origFontSize?: number }
+  | {
+      kind: 'distort';
+      layerId: string;
+      handle: CornerKey | 'n' | 's';
+      startDoc: Point;
+      origDistort: TextDistortCorners;
+      orig: { x: number; y: number; w: number; h: number; rot: number };
+    }
   | { kind: 'rotate'; layerId: string; centerDoc: Point; startAngle: number; origRotation: number }
   | {
       kind: 'cropEdge';
@@ -184,6 +205,11 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   onUpdateBackground,
   onDuplicateLayer,
   onDeleteLayer,
+  onGroupSelected,
+  onUngroupSelected,
+  typoPreviewLayers = null,
+  onConfirmTypoPreview,
+  onCancelTypoPreview,
   onRequestShapeCreateModal,
   arrowDefaults,
   onApplyPathCutout,
@@ -523,25 +549,33 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     if (!c) return;
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    const renderDoc = inlineEditId
-      ? { ...doc, layers: doc.layers.filter((l) => l.id !== inlineEditId) }
-      : doc;
+    const baseLayers = inlineEditId
+      ? doc.layers.filter((l) => l.id !== inlineEditId)
+      : doc.layers;
+    const renderDoc =
+      typoPreviewLayers && typoPreviewLayers.length > 0
+        ? { ...doc, layers: [...baseLayers, ...typoPreviewLayers] }
+        : { ...doc, layers: baseLayers };
     renderDocumentToCanvas(ctx, renderDoc, {
       includeChecker: true,
       onAssetLoad: () => setRenderTick((t) => t + 1),
     });
-  }, [doc, renderTick, inlineEditId]);
+  }, [doc, renderTick, inlineEditId, typoPreviewLayers]);
 
   // Lazily load only the fonts used by the active document and re-render once ready
   useEffect(() => {
     let active = true;
-    ensureDocumentFontsLoaded(doc).then((newlyLoaded) => {
+    const docForFonts =
+      typoPreviewLayers && typoPreviewLayers.length > 0
+        ? { ...doc, layers: [...doc.layers, ...typoPreviewLayers] }
+        : doc;
+    ensureDocumentFontsLoaded(docForFonts).then((newlyLoaded) => {
       if (active && newlyLoaded) setRenderTick((t) => t + 1);
     });
     return () => {
       active = false;
     };
-  }, [doc]);
+  }, [doc, typoPreviewLayers]);
 
   // Draw top horizontal & left vertical pixel rulers with live dashed cursor indicator
   const drawRulers = useCallback(() => {
@@ -757,6 +791,11 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     for (let i = doc.layers.length - 1; i >= 0; i--) {
       const l = doc.layers[i];
       if (!l.visible || l.locked) continue;
+      if (l.type === 'text' && isTextDistorted(l.props.distort)) {
+        const quad = getTextDistortedCornersDoc(l, l.props.distort);
+        if (pointInPolygon(pt, quad)) return l;
+        continue;
+      }
       const rot = getVisualRotation(l);
       if (rot === 0) {
         if (pt.x >= l.x && pt.x <= l.x + l.width && pt.y >= l.y && pt.y <= l.y + l.height) {
@@ -1038,21 +1077,24 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         onChangeMarquee?.(null);
       }
       const isMultiKey = e.shiftKey || e.metaKey || e.ctrlKey;
+      const groupMembers = hit.groupId
+        ? doc.layers.filter((l) => l.groupId === hit.groupId).map((l) => l.id)
+        : [hit.id];
       let nextSelectedIds: string[];
       let pendingSingleSelectId: string | undefined;
 
       if (isMultiKey) {
         if (selectedIds.includes(hit.id)) {
-          onSelect(selectedIds.filter((id) => id !== hit.id));
+          onSelect(selectedIds.filter((id) => !groupMembers.includes(id)));
           return;
         }
-        nextSelectedIds = [...selectedIds, hit.id];
+        nextSelectedIds = Array.from(new Set([...selectedIds, ...groupMembers]));
         onSelect(nextSelectedIds);
       } else if (selectedIds.includes(hit.id) && selectedIds.length > 1) {
         nextSelectedIds = selectedIds;
-        pendingSingleSelectId = hit.id;
+        pendingSingleSelectId = hit.groupId ? undefined : hit.id;
       } else {
-        nextSelectedIds = [hit.id];
+        nextSelectedIds = groupMembers;
         onSelect(nextSelectedIds);
       }
 
@@ -1632,6 +1674,65 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+    if (drag.kind === 'distort') {
+      const layer = doc.layers.find((l) => l.id === drag.layerId);
+      if (!layer || layer.type !== 'text') return;
+      const origW = Math.max(1, drag.orig.w);
+      const origH = Math.max(1, drag.orig.h);
+      const rad = (-drag.orig.rot * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+
+      if (drag.handle === 'n' || drag.handle === 's') {
+        const dx = pt.x - drag.startDoc.x;
+        const dy = pt.y - drag.startDoc.y;
+        const du = dx * cos - dy * sin;
+        const deltaX = du / origW;
+        const nextDistort: TextDistortCorners =
+          drag.handle === 'n'
+            ? {
+                ...drag.origDistort,
+                nw: { ...drag.origDistort.nw, x: drag.origDistort.nw.x + deltaX },
+                ne: { ...drag.origDistort.ne, x: drag.origDistort.ne.x + deltaX },
+              }
+            : {
+                ...drag.origDistort,
+                sw: { ...drag.origDistort.sw, x: drag.origDistort.sw.x + deltaX },
+                se: { ...drag.origDistort.se, x: drag.origDistort.se.x + deltaX },
+              };
+        onUpdateLayer(layer.id, {
+          props: {
+            ...layer.props,
+            distort: nextDistort,
+          },
+        });
+        return;
+      }
+
+      const cx = drag.orig.x + origW / 2;
+      const cy = drag.orig.y + origH / 2;
+      const dx = pt.x - cx;
+      const dy = pt.y - cy;
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      const baseX = drag.handle.includes('e') ? origW / 2 : -origW / 2;
+      const baseY = drag.handle.includes('s') ? origH / 2 : -origH / 2;
+      const nextCorner = {
+        x: (lx - baseX) / origW,
+        y: (ly - baseY) / origH,
+      };
+      onUpdateLayer(layer.id, {
+        props: {
+          ...layer.props,
+          distort: {
+            ...drag.origDistort,
+            [drag.handle]: nextCorner,
+          },
+        },
+      });
+      return;
+    }
+
     if (drag.kind === 'resize') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
       if (!layer) return;
@@ -1817,6 +1918,26 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   const startResize = (e: React.MouseEvent, handle: string) => {
     e.stopPropagation();
     if (!selectedLayer || selectedLayer.locked) return;
+    const isDistortHandle =
+      handle === 'nw' || handle === 'ne' || handle === 'se' || handle === 'sw' || handle === 'n' || handle === 's';
+    if (selectedLayer.type === 'text' && (e.metaKey || e.ctrlKey) && isDistortHandle) {
+      onCommitHistory();
+      setDrag({
+        kind: 'distort',
+        layerId: selectedLayer.id,
+        handle: handle as CornerKey | 'n' | 's',
+        startDoc: screenToDoc(e.clientX, e.clientY),
+        origDistort: normalizeDistortCorners(selectedLayer.props.distort),
+        orig: {
+          x: selectedLayer.x,
+          y: selectedLayer.y,
+          w: selectedLayer.width,
+          h: selectedLayer.height,
+          rot: selectedLayer.rotation || 0,
+        },
+      });
+      return;
+    }
     onCommitHistory();
     setDrag({
       kind: 'resize',
@@ -2033,10 +2154,15 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           const pt = screenToDoc(e.clientX, e.clientY);
           const hit = hitTestLayer(pt);
           if (hit) {
-            if (!selectedIds.includes(hit.id)) onSelect([hit.id]);
+            if (!selectedIds.includes(hit.id)) {
+              const groupMembers = hit.groupId
+                ? doc.layers.filter((l) => l.groupId === hit.groupId).map((l) => l.id)
+                : [hit.id];
+              onSelect(groupMembers);
+            }
             setContextMenu({
               x: Math.min(e.clientX, window.innerWidth - 190),
-              y: Math.min(e.clientY, window.innerHeight - 200),
+              y: Math.min(e.clientY, window.innerHeight - 240),
               layerId: hit.id,
             });
           } else {
@@ -2927,6 +3053,87 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
             );
           })()}
 
+          {/* Temporary Typography Preview Floating Action */}
+          {typoPreviewLayers && typoPreviewLayers.length > 0 && (() => {
+            const minX = Math.min(...typoPreviewLayers.map((l) => l.x));
+            const minY = Math.min(...typoPreviewLayers.map((l) => l.y));
+            const maxX = Math.max(...typoPreviewLayers.map((l) => l.x + l.width));
+            const maxY = Math.max(...typoPreviewLayers.map((l) => l.y + l.height));
+            const inv = 1 / Math.max(zoom, 0.1);
+            return (
+              <>
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: minX - 12,
+                    top: minY - 12,
+                    width: maxX - minX + 24,
+                    height: maxY - minY + 24,
+                    border: `${inv * 1.5}px dashed rgba(245, 158, 11, 0.85)`,
+                    borderRadius: inv * 8,
+                    pointerEvents: 'none',
+                    zIndex: 55,
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <div
+                  onMouseDown={(e) => e.stopPropagation()}
+                  style={{
+                    position: 'absolute',
+                    left: (minX + maxX) / 2,
+                    top: minY - inv * 20,
+                    transform: `translate(-50%, -100%) scale(${inv})`,
+                    transformOrigin: 'center bottom',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    zIndex: 65,
+                    pointerEvents: 'auto',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    style={{
+                      padding: '6px 14px',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      borderRadius: 999,
+                      boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onConfirmTypoPreview?.();
+                    }}
+                  >
+                    {tr('타이포그래피 사용하기', 'Use Typography')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    title={tr('미리보기 취소 (Esc)', 'Cancel Preview (Esc)')}
+                    style={{
+                      padding: '6px 10px',
+                      fontSize: 12,
+                      borderRadius: 999,
+                      background: 'rgba(24,24,27,0.9)',
+                      color: '#FFFFFF',
+                      border: '1px solid rgba(255,255,255,0.2)',
+                      boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCancelTypoPreview?.();
+                    }}
+                  >
+                    {tr('취소', 'Cancel')}
+                  </button>
+                </div>
+              </>
+            );
+          })()}
+
           {/* Multi-Selection Outlines & Group Bounding Box */}
           {selectedIds.length > 1 && !inlineEditId && drag?.kind !== 'bgMove' && drag?.kind !== 'bgResize' && (() => {
             const selectedLayers = doc.layers.filter((l) => selectedIds.includes(l.id) && l.visible);
@@ -3122,6 +3329,24 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               );
             }
 
+            const isTextLayer = selectedLayer.type === 'text';
+            const textDistort = isTextLayer ? selectedLayer.props.distort : null;
+            const distorted = isTextLayer && isTextDistorted(textDistort);
+            const distortCornersLocal = distorted
+              ? getTextDistortedCornersLocal(selectedLayer.width, selectedLayer.height, textDistort)
+              : null;
+            const cornerToPct = (p: Point) => ({
+              left: `${((p.x + selectedLayer.width / 2) / Math.max(1, selectedLayer.width)) * 100}%`,
+              top: `${((p.y + selectedLayer.height / 2) / Math.max(1, selectedLayer.height)) * 100}%`,
+            });
+            const cornerTitle = isTextLayer
+              ? tr('드래그: 크기 조절 / Cmd(Ctrl)+드래그: 자유 조절', 'Drag: resize / Cmd(Ctrl)+Drag: free distort')
+              : undefined;
+            const edgeSkewTitle = isTextLayer
+              ? tr('드래그: 크기 조절 / Cmd(Ctrl)+좌우 드래그: 기울기 조절', 'Drag: resize / Cmd(Ctrl)+Drag L/R: skew')
+              : undefined;
+            const overlayZ = isTextLayer && (bgModDown || drag?.kind === 'distort') ? 40 : 20;
+
             return (
               <div
                 style={{
@@ -3132,11 +3357,37 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                   height: selectedLayer.height,
                   transform: rot !== 0 ? `rotate(${rot}deg)` : undefined,
                   transformOrigin: 'center center',
-                  border: `${px1 * 1.5}px solid #e62e2d`,
+                  border: distorted ? 'none' : `${px1 * 1.5}px solid #e62e2d`,
                   pointerEvents: 'none',
-                  zIndex: 20,
+                  zIndex: overlayZ,
                 }}
               >
+                {distortCornersLocal && (
+                  <svg
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      overflow: 'visible',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    <polygon
+                      points={[
+                        distortCornersLocal.nw,
+                        distortCornersLocal.ne,
+                        distortCornersLocal.se,
+                        distortCornersLocal.sw,
+                      ]
+                        .map((p) => `${p.x + selectedLayer.width / 2},${p.y + selectedLayer.height / 2}`)
+                        .join(' ')}
+                      fill="none"
+                      stroke="#e62e2d"
+                      strokeWidth={px1 * 1.5}
+                    />
+                  </svg>
+                )}
                 {!selectedLayer.locked && (
                   <>
                     {selectedLayer.type === 'shape' && (() => {
@@ -3174,14 +3425,40 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                         />
                       ));
                     })()}
-                    <div style={{ ...handleStyle('0%', '0%', 'nwse-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'nw')} />
-                    <div style={{ ...handleStyle('0%', '50%', 'ns-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'n')} />
-                    <div style={{ ...handleStyle('0%', '100%', 'nesw-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'ne')} />
-                    <div style={{ ...handleStyle('50%', '0%', 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'w')} />
-                    <div style={{ ...handleStyle('50%', '100%', 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'e')} />
-                    <div style={{ ...handleStyle('100%', '0%', 'nesw-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'sw')} />
-                    <div style={{ ...handleStyle('100%', '50%', 'ns-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 's')} />
-                    <div style={{ ...handleStyle('100%', '100%', 'nwse-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'se')} />
+                    {distortCornersLocal ? (() => {
+                      const nw = cornerToPct(distortCornersLocal.nw);
+                      const ne = cornerToPct(distortCornersLocal.ne);
+                      const se = cornerToPct(distortCornersLocal.se);
+                      const sw = cornerToPct(distortCornersLocal.sw);
+                      const mid = (a: Point, b: Point) => cornerToPct({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+                      const n = mid(distortCornersLocal.nw, distortCornersLocal.ne);
+                      const s = mid(distortCornersLocal.sw, distortCornersLocal.se);
+                      const w = mid(distortCornersLocal.nw, distortCornersLocal.sw);
+                      const e = mid(distortCornersLocal.ne, distortCornersLocal.se);
+                      return (
+                        <>
+                          <div style={{ ...handleStyle(nw.top, nw.left, bgModDown ? 'move' : 'nwse-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(ev) => startResize(ev, 'nw')} />
+                          <div style={{ ...handleStyle(n.top, n.left, bgModDown ? 'ew-resize' : 'ns-resize'), pointerEvents: 'auto' }} title={edgeSkewTitle} onMouseDown={(ev) => startResize(ev, 'n')} />
+                          <div style={{ ...handleStyle(ne.top, ne.left, bgModDown ? 'move' : 'nesw-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(ev) => startResize(ev, 'ne')} />
+                          <div style={{ ...handleStyle(w.top, w.left, 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(ev) => startResize(ev, 'w')} />
+                          <div style={{ ...handleStyle(e.top, e.left, 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(ev) => startResize(ev, 'e')} />
+                          <div style={{ ...handleStyle(sw.top, sw.left, bgModDown ? 'move' : 'nesw-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(ev) => startResize(ev, 'sw')} />
+                          <div style={{ ...handleStyle(s.top, s.left, bgModDown ? 'ew-resize' : 'ns-resize'), pointerEvents: 'auto' }} title={edgeSkewTitle} onMouseDown={(ev) => startResize(ev, 's')} />
+                          <div style={{ ...handleStyle(se.top, se.left, bgModDown ? 'move' : 'nwse-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(ev) => startResize(ev, 'se')} />
+                        </>
+                      );
+                    })() : (
+                      <>
+                        <div style={{ ...handleStyle('0%', '0%', isTextLayer && bgModDown ? 'move' : 'nwse-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(e) => startResize(e, 'nw')} />
+                        <div style={{ ...handleStyle('0%', '50%', isTextLayer && bgModDown ? 'ew-resize' : 'ns-resize'), pointerEvents: 'auto' }} title={edgeSkewTitle} onMouseDown={(e) => startResize(e, 'n')} />
+                        <div style={{ ...handleStyle('0%', '100%', isTextLayer && bgModDown ? 'move' : 'nesw-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(e) => startResize(e, 'ne')} />
+                        <div style={{ ...handleStyle('50%', '0%', 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'w')} />
+                        <div style={{ ...handleStyle('50%', '100%', 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'e')} />
+                        <div style={{ ...handleStyle('100%', '0%', isTextLayer && bgModDown ? 'move' : 'nesw-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(e) => startResize(e, 'sw')} />
+                        <div style={{ ...handleStyle('100%', '50%', isTextLayer && bgModDown ? 'ew-resize' : 'ns-resize'), pointerEvents: 'auto' }} title={edgeSkewTitle} onMouseDown={(e) => startResize(e, 's')} />
+                        <div style={{ ...handleStyle('100%', '100%', isTextLayer && bgModDown ? 'move' : 'nwse-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(e) => startResize(e, 'se')} />
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -3878,6 +4155,10 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           const hasBgImg = Boolean(doc.background.image?.src);
           const showSetBg = targetLayer?.type === 'image';
           const hasClosedLasso = polyLassoClosed && polyLassoPoints.length >= 3;
+          const canGroup = selectedIds.length >= 2 && Boolean(onGroupSelected);
+          const canUngroup =
+            Boolean(onUngroupSelected) &&
+            doc.layers.some((l) => selectedIds.includes(l.id) && Boolean(l.groupId));
           return (
             <div
               ref={contextMenuRef}
@@ -3885,6 +4166,35 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               style={{ left: contextMenu.x, top: contextMenu.y }}
               onMouseDown={(e) => e.stopPropagation()}
             >
+              {(canGroup || canUngroup) && (
+                <>
+                  {canGroup && (
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      onClick={() => {
+                        onGroupSelected?.();
+                        setContextMenu(null);
+                      }}
+                    >
+                      <Group size={13} /> {tr('그룹으로 묶기 (⌘G)', 'Group (⌘G)')}
+                    </button>
+                  )}
+                  {canUngroup && (
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      onClick={() => {
+                        onUngroupSelected?.();
+                        setContextMenu(null);
+                      }}
+                    >
+                      <Ungroup size={13} /> {tr('그룹 해제', 'Ungroup')}
+                    </button>
+                  )}
+                  <div className="context-menu-divider" />
+                </>
+              )}
               {penNodes.length >= 2 && (
                 <>
                   {penNodes.length >= 3 && (

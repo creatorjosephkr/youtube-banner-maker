@@ -49,6 +49,26 @@ export async function refreshRecentProjects(): Promise<RecentProjectEntry[] | nu
   return await invoke<RecentProjectEntry[]>('refresh_recent_projects');
 }
 
+export async function deleteRecentProjects(paths: string[]): Promise<RecentProjectEntry[]> {
+  if (!isTauri()) {
+    throw new Error('Web preview mode does not support deleting local files.');
+  }
+  return await invoke<RecentProjectEntry[]>('delete_recent_projects', { paths });
+}
+
+export async function renameRecentProject(
+  path: string,
+  newName: string
+): Promise<{ entry: RecentProjectEntry; recentProjects: RecentProjectEntry[] }> {
+  if (!isTauri()) {
+    throw new Error('Web preview mode does not support renaming local files.');
+  }
+  return await invoke<{ entry: RecentProjectEntry; recentProjects: RecentProjectEntry[] }>(
+    'rename_recent_project',
+    { path, newName }
+  );
+}
+
 let cachedOsLang: string | null = null;
 let overrideDialogLang: 'ko' | 'en' | null = null;
 

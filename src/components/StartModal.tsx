@@ -1,11 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock, FilePlus2, FolderOpen, LayoutTemplate, Plus, X, ZoomIn } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock, FilePlus2, FolderCog, FolderOpen, LayoutTemplate, Plus, X, ZoomIn } from 'lucide-react';
 import { createBlankBanner, STARTER_TEMPLATES, type StarterTemplate } from '../data/starterTemplates';
 import { renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureDocumentFontsLoaded } from '../utils/fontLoader';
 import type { BannerDocument, RecentProjectEntry } from '../types/editor';
 import { getTemplateCategoryLabel, getTemplateDescLabel, getTemplateNameLabel, useI18n } from '../i18n';
+import { isTauri, loadProjectFile } from '../services/tauriBridge';
+import { ProjectManagerModal } from './ProjectManagerModal';
 import appIcon from '../assets/app-icon.png';
+
+function formatSavedDate(iso: string, lang: 'ko' | 'en'): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d);
+  } catch {
+    return d.toLocaleString();
+  }
+}
 
 export type StartModalStep = 'hub' | 'templates';
 
@@ -15,6 +35,8 @@ interface StartModalProps {
   onCreateDoc: (doc: BannerDocument) => void;
   onOpenFile: () => void;
   onOpenRecent: (path: string) => void;
+  onRenameRecent: (path: string, newName: string) => Promise<void>;
+  onDeleteRecent: (paths: string[]) => Promise<void>;
   onClose: () => void;
 }
 
@@ -73,10 +95,17 @@ export const StartModal: React.FC<StartModalProps> = ({
   onCreateDoc,
   onOpenFile,
   onOpenRecent,
+  onRenameRecent,
+  onDeleteRecent,
   onClose,
 }) => {
   const { lang, tr } = useI18n();
   const [step, setStep] = useState<StartModalStep>(initialStep);
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [selectedRecentPath, setSelectedRecentPath] = useState<string | null>(null);
+  const [recentPreviewSnapshot, setRecentPreviewSnapshot] = useState<RecentProjectEntry | null>(null);
+  const [zoomedRecent, setZoomedRecent] = useState<RecentProjectEntry | null>(null);
+  const [zoomRecentPreviewUrl, setZoomRecentPreviewUrl] = useState<string | null>(null);
   const [selectedTplId, setSelectedTplId] = useState<string>(STARTER_TEMPLATES[0].id);
   const [zoomedTplId, setZoomedTplId] = useState<string | null>(null);
   const [zoomPreviewUrl, setZoomPreviewUrl] = useState<string | null>(null);
@@ -122,6 +151,88 @@ export const StartModal: React.FC<StartModalProps> = ({
     [filteredTemplates, zoomedIndex]
   );
   const recentList = recentProjects.slice(0, 8);
+  const selectedRecent = useMemo(
+    () => (selectedRecentPath ? recentList.find((rp) => rp.path === selectedRecentPath) ?? null : null),
+    [recentList, selectedRecentPath]
+  );
+
+  useEffect(() => {
+    if (selectedRecentPath && !recentList.some((rp) => rp.path === selectedRecentPath)) {
+      setSelectedRecentPath(null);
+    }
+  }, [recentList, selectedRecentPath]);
+
+  useEffect(() => {
+    if (selectedRecent) {
+      setRecentPreviewSnapshot(selectedRecent);
+    }
+  }, [selectedRecent]);
+
+  useEffect(() => {
+    if (zoomedRecent && !recentProjects.some((rp) => rp.path === zoomedRecent.path)) {
+      setZoomedRecent(null);
+    }
+  }, [recentProjects, zoomedRecent]);
+
+  // High-resolution preview for enlarged recent project lightbox
+  useEffect(() => {
+    if (!zoomedRecent) {
+      setZoomRecentPreviewUrl(null);
+      return;
+    }
+    let cancelled = false;
+    setZoomRecentPreviewUrl(zoomedRecent.thumbnailDataUrl || null);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setZoomedRecent(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    if (isTauri()) {
+      const renderHiRes = (doc: BannerDocument) => {
+        if (cancelled) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = ZOOM_W;
+        canvas.height = ZOOM_H;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, ZOOM_W, ZOOM_H);
+        ctx.scale(ZOOM_W / doc.width, ZOOM_H / doc.height);
+        renderDocumentToCanvas(ctx, doc, {
+          includeChecker: false,
+          onAssetLoad: () => {
+            if (!cancelled) renderHiRes(doc);
+          },
+        });
+        setZoomRecentPreviewUrl(canvas.toDataURL('image/jpeg', 0.92));
+      };
+
+      loadProjectFile(zoomedRecent.path)
+        .then((res) => {
+          if (cancelled) return;
+          const parsed = JSON.parse(res.manifestJson) as BannerDocument;
+          renderHiRes(parsed);
+          ensureDocumentFontsLoaded(parsed).then((newlyLoaded) => {
+            if (!cancelled && newlyLoaded) renderHiRes(parsed);
+          });
+        })
+        .catch(() => {
+          // Keep thumbnail fallback
+        });
+    }
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [zoomedRecent]);
+
+  const recentPreviewOpen = step === 'hub' && Boolean(selectedRecent);
+  const shownRecentPreview = selectedRecent ?? recentPreviewSnapshot;
 
   // Render high-resolution preview when zoomed modal is open
   useEffect(() => {
@@ -290,8 +401,177 @@ export const StartModal: React.FC<StartModalProps> = ({
   }, [step, filteredTemplates, enqueueRender]);
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal-card" style={{ width: step === 'hub' ? 840 : 940, maxHeight: step === 'hub' ? '94vh' : '88vh' }}>
+    <div
+      className="modal-backdrop"
+      onClick={() => {
+        if (step === 'hub') setSelectedRecentPath(null);
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'stretch',
+          justifyContent: 'center',
+          maxWidth: '96vw',
+          maxHeight: '94vh',
+        }}
+      >
+        {/* Separate Animated Preview Window beside Start Window */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'relative',
+            width: recentPreviewOpen ? 420 : 0,
+            marginRight: recentPreviewOpen ? 14 : 0,
+            opacity: recentPreviewOpen ? 1 : 0,
+            overflow: 'hidden',
+            flexShrink: 0,
+            pointerEvents: recentPreviewOpen ? 'auto' : 'none',
+            transition: 'width 260ms ease-in-out, margin-right 260ms ease-in-out, opacity 220ms ease-in-out',
+          }}
+        >
+          {shownRecentPreview && (
+            <div
+              className="modal-card"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: 420,
+                maxWidth: '100%',
+                height: '100%',
+                maxHeight: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                transform: recentPreviewOpen ? 'translateX(0)' : 'translateX(-20px)',
+                transition: 'transform 260ms ease-in-out',
+              }}
+            >
+              <div className="modal-header" style={{ flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <span
+                    title={shownRecentPreview.name}
+                    style={{
+                      fontWeight: 700,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {shownRecentPreview.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-icon btn-sm"
+                  onClick={() => setSelectedRecentPath(null)}
+                  title={tr('미리보기 닫기', 'Close preview')}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div
+                className="modal-body"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div
+                  style={{
+                    position: 'relative',
+                    width: '100%',
+                    aspectRatio: '16 / 9',
+                    flexShrink: 0,
+                    borderRadius: 10,
+                    overflow: 'hidden',
+                    border: '1px solid var(--border-strong)',
+                    background: '#121318',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  {shownRecentPreview.thumbnailDataUrl ? (
+                    <img
+                      src={shownRecentPreview.thumbnailDataUrl}
+                      alt={shownRecentPreview.name}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : (
+                    'PROJ'
+                  )}
+                  <button
+                    type="button"
+                    title={tr('미리보기 크게 보기', 'Enlarge preview')}
+                    aria-label={tr('미리보기 크게 보기', 'Enlarge preview')}
+                    onClick={() => setZoomedRecent(shownRecentPreview)}
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      bottom: 10,
+                      width: 32,
+                      height: 32,
+                      borderRadius: 8,
+                      border: '1px solid rgba(255,255,255,0.28)',
+                      background: 'rgba(15, 18, 26, 0.78)',
+                      color: '#FFFFFF',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      padding: 0,
+                      backdropFilter: 'blur(4px)',
+                    }}
+                  >
+                    <ZoomIn size={16} />
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('저장 날짜', 'Saved Date')}</div>
+                    <div style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
+                      {formatSavedDate(shownRecentPreview.updatedAt, lang)}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('위치 (경로)', 'Location')}</div>
+                    <div
+                      title={shownRecentPreview.path}
+                      style={{
+                        wordBreak: 'break-all',
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {shownRecentPreview.path}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div
+          className="modal-card"
+          style={{
+            width: step === 'hub' ? 840 : 940,
+            maxWidth: '95vw',
+            maxHeight: step === 'hub' ? '94vh' : '88vh',
+            flexShrink: 1,
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (step === 'hub') setSelectedRecentPath(null);
+          }}
+        >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <img
@@ -310,13 +590,18 @@ export const StartModal: React.FC<StartModalProps> = ({
 
         {/* Step 1: Project Hub */}
         {step === 'hub' && (
-          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'visible' }}>
+          <div
+            className="modal-body"
+            style={{ display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'visible' }}
+            onClick={() => setSelectedRecentPath(null)}
+          >
             <div className="grid-3" style={{ gap: 10 }}>
               <button
                 type="button"
                 className="btn btn-primary"
                 style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13 }}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   onCreateDoc(createBlankBanner());
                   onClose();
                 }}
@@ -328,7 +613,10 @@ export const StartModal: React.FC<StartModalProps> = ({
                 type="button"
                 className="btn"
                 style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13, fontWeight: 600 }}
-                onClick={() => setStep('templates')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setStep('templates');
+                }}
               >
                 <LayoutTemplate size={18} />
                 <span>{tr('템플릿으로 시작하기', 'Start from Template')}</span>
@@ -337,13 +625,14 @@ export const StartModal: React.FC<StartModalProps> = ({
                 type="button"
                 className="btn"
                 style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13, fontWeight: 600 }}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   onOpenFile();
                   onClose();
                 }}
               >
                 <FolderOpen size={18} />
-                <span>{tr('프로젝트 열기', 'Open Project')}</span>
+                <span>{tr('프로젝트 찾기', 'Browse Projects')}</span>
               </button>
             </div>
 
@@ -352,6 +641,17 @@ export const StartModal: React.FC<StartModalProps> = ({
                 <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <Clock size={12} /> {tr('최근 프로젝트 (최대 8개)', 'Recent Projects (up to 8)')}
                 </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setManagerOpen(true);
+                  }}
+                >
+                  <FolderCog size={12} />
+                  <span>{tr('프로젝트 관리', 'Manage Projects')}</span>
+                </button>
               </div>
 
               {recentList.length === 0 ? (
@@ -369,20 +669,22 @@ export const StartModal: React.FC<StartModalProps> = ({
                 </div>
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
-                  {recentList.map((rp) => (
+                  {recentList.map((rp) => {
+                    const active = rp.path === selectedRecentPath;
+                    return (
                     <button
                       key={rp.path}
                       type="button"
-                      onClick={() => {
-                        onOpenRecent(rp.path);
-                        onClose();
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedRecentPath(rp.path);
                       }}
                       title={rp.path}
                       style={{
-                        border: '1px solid var(--border)',
+                        border: active ? '2px solid var(--accent)' : '1px solid var(--border)',
                         borderRadius: 10,
-                        background: 'var(--bg-surface)',
-                        padding: 8,
+                        background: active ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                        padding: active ? 7 : 8,
                         cursor: 'pointer',
                         display: 'flex',
                         flexDirection: 'column',
@@ -428,7 +730,8 @@ export const StartModal: React.FC<StartModalProps> = ({
                         {rp.name}
                       </div>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -570,10 +873,24 @@ export const StartModal: React.FC<StartModalProps> = ({
         <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             {step === 'hub'
-              ? tr('프로젝트 파일 형식: .artmaru', 'Project file format: .artmaru')
+              ? selectedRecent
+                ? `${tr('선택됨', 'Selected')}: ${selectedRecent.name}`
+                : tr('프로젝트 파일 형식: .artmaru', 'Project file format: .artmaru')
               : `${tr('선택됨', 'Selected')}: ${getTemplateNameLabel(selectedTpl.id, selectedTpl.name, lang)} — ${getTemplateDescLabel(selectedTpl.id, selectedTpl.description, lang)}`}
           </span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8 }} onClick={(e) => e.stopPropagation()}>
+            {step === 'hub' && selectedRecent && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  onOpenRecent(selectedRecent.path);
+                  onClose();
+                }}
+              >
+                {tr('프로젝트 열기', 'Open Project')}
+              </button>
+            )}
             <button type="button" className="btn" onClick={onClose}>
               {tr('닫기', 'Close')}
             </button>
@@ -591,7 +908,108 @@ export const StartModal: React.FC<StartModalProps> = ({
             )}
           </div>
         </div>
+        </div>
       </div>
+
+      {/* Enlarged Recent Project Preview Lightbox */}
+      {zoomedRecent && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 1150, background: 'rgba(8, 10, 16, 0.8)' }}
+          onMouseDown={() => setZoomedRecent(null)}
+        >
+          <div
+            className="modal-card"
+            style={{ width: 980, maxWidth: '94vw', maxHeight: '92vh' }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <ZoomIn size={15} color="var(--accent)" />
+                <span style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {zoomedRecent.name}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-icon btn-sm"
+                onClick={() => setZoomedRecent(null)}
+                title={tr('닫기', 'Close')}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div
+                style={{
+                  width: '100%',
+                  aspectRatio: '16 / 9',
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  border: '1px solid var(--border-strong)',
+                  background: '#121318',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {zoomRecentPreviewUrl ? (
+                  <img
+                    src={zoomRecentPreviewUrl}
+                    alt={zoomedRecent.name}
+                    style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                  />
+                ) : (
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    {tr('미리보기가 없습니다.', 'No preview available.')}
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                {zoomedRecent.path}
+              </div>
+            </div>
+
+            <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                {formatSavedDate(zoomedRecent.updatedAt, lang)}
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    onOpenRecent(zoomedRecent.path);
+                    setZoomedRecent(null);
+                    onClose();
+                  }}
+                >
+                  {tr('프로젝트 열기', 'Open Project')}
+                </button>
+                <button type="button" className="btn" onClick={() => setZoomedRecent(null)}>
+                  {tr('닫기', 'Close')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Project Manager Modal */}
+      {managerOpen && (
+        <ProjectManagerModal
+          projects={recentProjects}
+          onRename={onRenameRecent}
+          onDelete={onDeleteRecent}
+          onOpenProject={(path) => {
+            onOpenRecent(path);
+            setManagerOpen(false);
+            onClose();
+          }}
+          onClose={() => setManagerOpen(false)}
+        />
+      )}
 
       {/* Enlarged Template Preview Lightbox */}
       {zoomedTpl && (
@@ -728,7 +1146,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                   ? `${zoomedIndex + 1} / ${filteredTemplates.length} · 2560 × 1440 px`
                   : '2560 × 1440 px'}
               </span>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8 }} onClick={(e) => e.stopPropagation()}>
                 <button type="button" className="btn" onClick={() => setZoomedTplId(null)}>
                   {tr('닫기', 'Close')}
                 </button>
