@@ -184,21 +184,21 @@ export const TECH_CREATOR_AND_EDU_PLUS_TEMPLATES: StarterTemplate[] = [
             color: '#E0F2FE',
           }),
           rectLayer('우측 칩 1', 1590, 594, 370, 68, 'rgba(56,189,248,0.22)', 16, 'rgba(125,211,252,0.55)', 2),
-          textLayer('칩 텍스트 1', '✓  아이폰 · 갤럭시 팁', 1620, 610, 310, 38, {
+          textLayer('칩 글자 1', '✓  아이폰 · 갤럭시 팁', 1620, 610, 310, 38, {
             ...f('AM_PretendardVariable', '프리텐다드'),
             fontSize: 26,
             fontWeight: 700,
             color: '#FFFFFF',
           }),
           rectLayer('우측 칩 2', 1590, 684, 370, 68, 'rgba(129,140,248,0.24)', 16, 'rgba(165,180,252,0.55)', 2),
-          textLayer('칩 텍스트 2', '✓  추천 앱 · 확장 프로그램', 1620, 700, 310, 38, {
+          textLayer('칩 글자 2', '✓  추천 앱 · 확장 프로그램', 1620, 700, 310, 38, {
             ...f('AM_PretendardVariable', '프리텐다드'),
             fontSize: 26,
             fontWeight: 700,
             color: '#FFFFFF',
           }),
           rectLayer('우측 칩 3', 1590, 774, 370, 68, 'rgba(255,255,255,0.14)', 16, 'rgba(255,255,255,0.35)', 2),
-          textLayer('칩 텍스트 3', '✓  매주 수 · 일 PM 6시', 1620, 790, 310, 38, {
+          textLayer('칩 글자 3', '✓  매주 수 · 일 PM 6시', 1620, 790, 310, 38, {
             ...f('AM_PretendardVariable', '프리텐다드'),
             fontSize: 26,
             fontWeight: 700,
@@ -230,7 +230,7 @@ export const TECH_CREATOR_AND_EDU_PLUS_TEMPLATES: StarterTemplate[] = [
             1440
           ),
           circleLayer('VS 원형 배지', 1205, 645, 150, '#111827', '#FFFFFF', 6),
-          textLayer('VS 텍스트', 'VS', 1205, 678, 150, 84, {
+          textLayer('VS 글자', 'VS', 1205, 678, 150, 84, {
             ...f('AM_Jalnan', '여기어때 잘난체'),
             fontSize: 66,
             color: '#FACC15',
@@ -466,7 +466,7 @@ export const TECH_CREATOR_AND_EDU_PLUS_TEMPLATES: StarterTemplate[] = [
             lineHeight: 1.35,
           }),
           rectLayer('생성 버튼 바', 1538, 774, 424, 52, '#A855F7', 12),
-          textLayer('생성 버튼 텍스트', 'Generate AI Video  ▶', 1538, 782, 424, 36, {
+          textLayer('생성 버튼 글자', 'Generate AI Video  ▶', 1538, 782, 424, 36, {
             ...f('AM_GmarketSansTTFBold', 'G마켓 산스 B'),
             fontSize: 23,
             color: '#FFFFFF',

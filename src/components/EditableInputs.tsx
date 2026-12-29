@@ -20,6 +20,7 @@ export const EditableNumberInput: React.FC<EditableNumberInputProps> = ({
   value,
   min,
   max,
+  step = 1,
   allowFloat = false,
   className = 'input input-num',
   style,
@@ -87,6 +88,15 @@ export const EditableNumberInput: React.FC<EditableNumberInputProps> = ({
           e.preventDefault();
           setDraft(formatVal(value));
           e.currentTarget.blur();
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const cur = allowFloat ? parseFloat(draft) : parseInt(draft, 10);
+          const base = Number.isNaN(cur) ? value : cur;
+          let next = base + (e.key === 'ArrowUp' ? step : -step);
+          if (min !== undefined) next = Math.max(min, next);
+          if (max !== undefined) next = Math.min(max, next);
+          setDraft(formatVal(next));
+          onCommit(next);
         }
       }}
     />

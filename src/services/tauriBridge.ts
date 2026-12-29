@@ -106,14 +106,20 @@ export async function readFileAsDataUrl(path: string): Promise<string> {
   return await invoke<string>('read_file_as_data_url', { path });
 }
 
-export async function downloadGoogleFont(family: string): Promise<{ family: string; path: string; format: string }> {
+export async function downloadGoogleFont(family: string): Promise<{
+  family: string;
+  path: string;
+  format: string;
+  supportedWeights?: number[];
+  isVariable?: boolean;
+}> {
   if (!isTauri()) {
     // Web fallback: inject Google Fonts stylesheet
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, '+')}:wght@400;700&display=swap`;
     document.head.appendChild(link);
-    return { family, path: '', format: 'woff2' };
+    return { family, path: '', format: 'woff2', supportedWeights: [400, 700], isVariable: false };
   }
   return await invoke('download_google_font', { family });
 }
@@ -453,4 +459,87 @@ export async function uploadYouTubeBanner(dataUrl: string): Promise<YouTubeUploa
     throw new Error('웹 미리보기 모드에서는 유튜브 배너 업로드를 사용할 수 없습니다. 데스크톱 앱에서 실행해 주세요.');
   }
   return await invoke<YouTubeUploadResult>('youtube_upload_banner', { dataUrl });
+}
+
+export interface CustomTemplateItem {
+  id: string;
+  name: string;
+  createdAt: string;
+  thumbnailDataUrl: string;
+}
+
+interface StoredWebTemplate extends CustomTemplateItem {
+  documentJson: string;
+}
+
+const WEB_CUSTOM_TEMPLATES_KEY = 'artmaru_custom_templates';
+
+function readWebCustomTemplates(): StoredWebTemplate[] {
+  try {
+    const raw = localStorage.getItem(WEB_CUSTOM_TEMPLATES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function listCustomTemplates(): Promise<CustomTemplateItem[]> {
+  if (!isTauri()) {
+    return readWebCustomTemplates().map(({ id, name, createdAt, thumbnailDataUrl }) => ({
+      id,
+      name,
+      createdAt,
+      thumbnailDataUrl,
+    }));
+  }
+  return await invoke<CustomTemplateItem[]>('list_custom_templates');
+}
+
+export async function saveCustomTemplate(
+  name: string,
+  documentJson: string,
+  thumbnailDataUrl: string
+): Promise<CustomTemplateItem> {
+  if (!isTauri()) {
+    const item: StoredWebTemplate = {
+      id: `custom-${crypto.randomUUID()}`,
+      name: name.trim() || '내 템플릿',
+      createdAt: String(Math.floor(Date.now() / 1000)),
+      thumbnailDataUrl,
+      documentJson,
+    };
+    const next = [item, ...readWebCustomTemplates()];
+    localStorage.setItem(WEB_CUSTOM_TEMPLATES_KEY, JSON.stringify(next));
+    return {
+      id: item.id,
+      name: item.name,
+      createdAt: item.createdAt,
+      thumbnailDataUrl: item.thumbnailDataUrl,
+    };
+  }
+  return await invoke<CustomTemplateItem>('save_custom_template', {
+    name,
+    documentJson,
+    thumbnailDataUrl,
+  });
+}
+
+export async function loadCustomTemplate(id: string): Promise<string> {
+  if (!isTauri()) {
+    const found = readWebCustomTemplates().find((t) => t.id === id);
+    if (!found) throw new Error('템플릿을 찾을 수 없습니다.');
+    return found.documentJson;
+  }
+  return await invoke<string>('load_custom_template', { id });
+}
+
+export async function deleteCustomTemplate(id: string): Promise<void> {
+  if (!isTauri()) {
+    const next = readWebCustomTemplates().filter((t) => t.id !== id);
+    localStorage.setItem(WEB_CUSTOM_TEMPLATES_KEY, JSON.stringify(next));
+    return;
+  }
+  await invoke('delete_custom_template', { id });
 }

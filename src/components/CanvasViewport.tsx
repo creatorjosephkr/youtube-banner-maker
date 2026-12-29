@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Group, ImageMinus, ImagePlus, Trash2, Ungroup, Upload } from 'lucide-react';
 import {
   CANVAS_HEIGHT,
@@ -7,6 +7,7 @@ import {
   type BannerDocument,
   type CanvasLayer,
   type ClipartItem,
+  type GradientEditTarget,
   type MarqueeCombineOp,
   type MarqueeSelection,
   type MarqueeShape,
@@ -18,8 +19,9 @@ import {
   type ToolMode,
 } from '../types/editor';
 import { clamp, parseColor } from '../utils/color';
-import { computeAutoTextBounds, getTextBoxPadding, renderDocumentToCanvas } from '../utils/canvasRender';
-import { ensureDocumentFontsLoaded } from '../utils/fontLoader';
+import { buildCatmullRomSvgPath, computeLinearGradientEndpoints } from '../utils/gradient';
+import { clearTextWarpCache, computeAutoTextBounds, getTextBoxPadding, renderDocumentToCanvas } from '../utils/canvasRender';
+import { ensureFontLoaded, getDocumentFontFamilies } from '../utils/fontLoader';
 import { combineMarquee, marqueeBounds, pointInMarquee, pointInPolygon, scaleMarquee, translateMarquee } from '../utils/marquee';
 import {
   getTextDistortedCornersDoc,
@@ -75,6 +77,8 @@ interface CanvasViewportProps {
   typoPreviewLayers?: CanvasLayer[] | null;
   onConfirmTypoPreview?: () => void;
   onCancelTypoPreview?: () => void;
+  radialCenterEdit?: { layerId: string; target: GradientEditTarget } | null;
+  rainbowStopsEdit?: { layerId: string; target: GradientEditTarget } | null;
   onRequestShapeCreateModal?: (kind: 'rectangle' | 'ellipse', pt: Point) => void;
   onApplyPathCutout?: (points: Point[], closed?: boolean) => void;
   marquee?: MarqueeSelection | null;
@@ -122,6 +126,31 @@ type DragAction =
       orig: { x: number; y: number; w: number; h: number; rot: number };
     }
   | { kind: 'rotate'; layerId: string; centerDoc: Point; startAngle: number; origRotation: number }
+  | {
+      kind: 'radialCenter';
+      layerId: string;
+      target: GradientEditTarget;
+      bounds: { x: number; y: number; w: number; h: number };
+      cx: number;
+      cy: number;
+      rot: number;
+    }
+  | {
+      kind: 'rainbowStop';
+      layerId: string;
+      target: GradientEditTarget;
+      stopId: string;
+      x0: number;
+      y0: number;
+      x1: number;
+      y1: number;
+      nx: number;
+      ny: number;
+      perpHalf: number;
+      cx: number;
+      cy: number;
+      rot: number;
+    }
   | {
       kind: 'cropEdge';
       layerId: string;
@@ -211,6 +240,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   typoPreviewLayers = null,
   onConfirmTypoPreview,
   onCancelTypoPreview,
+  radialCenterEdit = null,
+  rainbowStopsEdit = null,
   onRequestShapeCreateModal,
   arrowDefaults,
   onApplyPathCutout,
@@ -276,14 +307,17 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       setGuideDarkText(true);
       return;
     }
+
     if (bg.mode === 'solid') {
       setGuideDarkText(lum(bg.color1 ?? '#000000') > 168);
       return;
     }
+
     if (bg.mode === 'gradient') {
       setGuideDarkText((lum(bg.color1 ?? '#000000') + lum(bg.color2 ?? '#000000')) / 2 > 168);
       return;
     }
+
     if (bg.mode === 'image' && bg.image?.src) {
       let cancelled = false;
       const img = new Image();
@@ -545,39 +579,70 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     }
   }, [activeTool, polyLassoClosed, penClosed, penFinished]);
 
-  // Render 2560x1440 document
-  useEffect(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext('2d');
-    if (!ctx) return;
-    const baseLayers = inlineEditId
-      ? doc.layers.filter((l) => l.id !== inlineEditId)
-      : doc.layers;
-    const renderDoc =
-      typoPreviewLayers && typoPreviewLayers.length > 0
-        ? { ...doc, layers: [...baseLayers, ...typoPreviewLayers] }
-        : { ...doc, layers: baseLayers };
-    renderDocumentToCanvas(ctx, renderDoc, {
-      includeChecker: true,
-      onAssetLoad: () => setRenderTick((t) => t + 1),
-    });
-  }, [doc, renderTick, inlineEditId, typoPreviewLayers]);
+  const fastDistortLayerId = drag?.kind === 'distort' ? drag.layerId : null;
 
-  // Lazily load only the fonts used by the active document and re-render once ready
+  // Render 2560x1440 document (coalesced per vsync without starving rapid drags)
+  const renderPayloadRef = useRef({ doc, inlineEditId, typoPreviewLayers, fastDistortLayerId });
+  renderPayloadRef.current = { doc, inlineEditId, typoPreviewLayers, fastDistortLayerId };
+  const renderRafRef = useRef<number | null>(null);
+
   useEffect(() => {
-    let active = true;
+    if (renderRafRef.current !== null) return;
+    renderRafRef.current = requestAnimationFrame(() => {
+      renderRafRef.current = null;
+      const c = canvasRef.current;
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      const { doc: curDoc, inlineEditId: curInlineId, typoPreviewLayers: curTypo, fastDistortLayerId: curFastId } =
+        renderPayloadRef.current;
+      const baseLayers = curInlineId
+        ? curDoc.layers.filter((l) => l.id !== curInlineId)
+        : curDoc.layers;
+      const renderDoc =
+        curTypo && curTypo.length > 0
+          ? { ...curDoc, layers: [...baseLayers, ...curTypo] }
+          : { ...curDoc, layers: baseLayers };
+      renderDocumentToCanvas(ctx, renderDoc, {
+        includeChecker: true,
+        onAssetLoad: () => setRenderTick((t) => t + 1),
+        fastDistortLayerId: curFastId,
+      });
+    });
+  }, [doc, renderTick, inlineEditId, typoPreviewLayers, fastDistortLayerId]);
+
+  useEffect(() => {
+    return () => {
+      if (renderRafRef.current !== null) {
+        cancelAnimationFrame(renderRafRef.current);
+        renderRafRef.current = null;
+      }
+    };
+  }, []);
+
+  const docFontKey = useMemo(() => {
     const docForFonts =
       typoPreviewLayers && typoPreviewLayers.length > 0
         ? { ...doc, layers: [...doc.layers, ...typoPreviewLayers] }
         : doc;
-    ensureDocumentFontsLoaded(docForFonts).then((newlyLoaded) => {
-      if (active && newlyLoaded) setRenderTick((t) => t + 1);
+    return getDocumentFontFamilies(docForFonts).sort().join('\0');
+  }, [doc, typoPreviewLayers]);
+
+  // Lazily load only the fonts used by the active document and re-render once ready
+  useEffect(() => {
+    if (!docFontKey) return;
+    let active = true;
+    const families = docFontKey.split('\0').filter(Boolean);
+    Promise.all(families.map((fam) => ensureFontLoaded(fam))).then((results) => {
+      if (active && results.some(Boolean)) {
+        clearTextWarpCache();
+        setRenderTick((t) => t + 1);
+      }
     });
     return () => {
       active = false;
     };
-  }, [doc, typoPreviewLayers]);
+  }, [docFontKey]);
 
   // Draw top horizontal & left vertical pixel rulers with live dashed cursor indicator
   const drawRulers = useCallback(() => {
@@ -856,6 +921,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     const hitPre = hitTestLayer(pt);
 
     // Cmd/Ctrl + drag on empty canvas moves background image when present (clicking an object prioritizes multi-select)
@@ -871,6 +937,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (activeTool === 'text') {
       e.preventDefault();
       const newId = onCreateTextAt(pt);
@@ -883,10 +950,12 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (activeTool === 'brush') {
       setDrag({ kind: 'drawFreehand', strokeKind: activeTool, points: [pt] });
       return;
     }
+
 
     if (activeTool === 'marqueeRect' || activeTool === 'marqueeEllipse') {
       if (marquee && pointInMarquee(pt, marquee)) {
@@ -904,6 +973,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (activeTool === 'lasso') {
       const existingBase: MarqueeSelection | null =
         marquee ?? (polyLassoClosed && polyLassoPoints.length >= 3 ? { kind: 'polygon', points: polyLassoPoints.map((p) => ({ ...p })) } : null);
@@ -918,6 +988,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       setDrag({ kind: 'drawLasso', points: [pt], combineOp });
       return;
     }
+
 
     if (activeTool === 'polygonalLasso') {
       if (polyLassoClosed) {
@@ -952,6 +1023,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (activeTool === 'pen') {
       // Auto-insert anchor when clicking directly on an existing path segment
       if (penNodes.length >= 2) {
@@ -976,6 +1048,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (activeTool === 'penAddAnchor') {
       const closest = findClosestSegment(pt, penNodes, penClosed);
       if (closest && closest.dist <= 22 / Math.max(0.25, zoom)) {
@@ -989,6 +1062,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       }
       return;
     }
+
 
     if (activeTool === 'penDeleteAnchor') {
       const hitRadius = 16 / Math.max(0.25, zoom);
@@ -1004,6 +1078,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (activeTool === 'penConvertPoint') {
       const hitRadius = 16 / Math.max(0.25, zoom);
       const idx = penNodes.findIndex((n) => Math.hypot(pt.x - n.x, pt.y - n.y) <= hitRadius);
@@ -1013,6 +1088,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       }
       return;
     }
+
 
     if (activeTool === 'polyline') {
       if (e.detail === 2 && polyPoints.length >= 1) {
@@ -1027,17 +1103,20 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (pendingClipart && onPlaceClipart) {
       e.preventDefault();
       onPlaceClipart(pendingClipart, pt);
       return;
     }
 
+
     if (pendingStampId && onPlaceArrowStamp) {
       e.preventDefault();
       onPlaceArrowStamp(pendingStampId, pt);
       return;
     }
+
 
     if ((activeTool === 'arrow' || activeTool === 'curvedArrow') && pendingArrow) {
       const endPt = e.shiftKey ? constrainShapePoint(pendingArrow.kind, pendingArrow.startDoc, pt) : pt;
@@ -1050,6 +1129,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (
       activeTool === 'rectangle' ||
       activeTool === 'ellipse' ||
@@ -1060,6 +1140,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       setDrag({ kind: 'drawShape', shapeKind: activeTool, startDoc: pt, curDoc: pt, rawDoc: pt });
       return;
     }
+
 
     if (activeTool === 'select' && penNodes.length >= 2) {
       const hitSeg = findClosestSegment(pt, penNodes, penClosed);
@@ -1076,10 +1157,12 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (activeTool === 'select' && polyLassoClosed && polyLassoPoints.length >= 3 && pointInPolygon(pt, polyLassoPoints)) {
       setDrag({ kind: 'moveLasso', startDoc: pt, origPoints: polyLassoPoints.map((p) => ({ ...p })) });
       return;
     }
+
 
     const hit = hitPre;
     if (hit) {
@@ -1088,7 +1171,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       }
       const isMultiKey = e.shiftKey || e.metaKey || e.ctrlKey;
       const groupMembers = hit.groupId
-        ? doc.layers.filter((l) => l.groupId === hit.groupId).map((l) => l.id)
+        ? [hit.id, ...doc.layers.filter((l) => l.groupId === hit.groupId && l.id !== hit.id).map((l) => l.id)]
         : [hit.id];
       let nextSelectedIds: string[];
       let pendingSingleSelectId: string | undefined;
@@ -1101,8 +1184,13 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         nextSelectedIds = Array.from(new Set([...selectedIds, ...groupMembers]));
         onSelect(nextSelectedIds);
       } else if (selectedIds.includes(hit.id) && selectedIds.length > 1) {
-        nextSelectedIds = selectedIds;
-        pendingSingleSelectId = hit.groupId ? undefined : hit.id;
+        if (hit.groupId) {
+          nextSelectedIds = [hit.id, ...selectedIds.filter((id) => id !== hit.id)];
+          onSelect(nextSelectedIds);
+        } else {
+          nextSelectedIds = selectedIds;
+          pendingSingleSelectId = hit.id;
+        }
       } else {
         nextSelectedIds = groupMembers;
         onSelect(nextSelectedIds);
@@ -1188,6 +1276,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'bgMove') {
       const bgImg = doc.background.image;
       if (!bgImg) return;
@@ -1206,6 +1295,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       );
       return;
     }
+
 
     if (drag.kind === 'bgResize') {
       const bgImg = doc.background.image;
@@ -1256,6 +1346,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'drawFreehand') {
       const last = drag.points[drag.points.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
@@ -1263,6 +1354,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       }
       return;
     }
+
 
     if (drag.kind === 'drawMarquee') {
       const nextPt = e.shiftKey
@@ -1272,12 +1364,14 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'moveMarquee') {
       const dx = pt.x - drag.startDoc.x;
       const dy = pt.y - drag.startDoc.y;
       onChangeMarquee?.(translateMarquee(drag.origMarquee, dx, dy));
       return;
     }
+
 
     if (drag.kind === 'resizeMarquee') {
       const b = marqueeBounds(drag.origMarquee);
@@ -1321,6 +1415,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'drawLasso') {
       const last = drag.points[drag.points.length - 1];
       const nextOp: MarqueeCombineOp | undefined =
@@ -1332,10 +1427,12 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'polyLassoAnchor') {
       setPolyLassoPoints((prev) => prev.map((p, i) => (i === drag.index ? pt : p)));
       return;
     }
+
 
     if (drag.kind === 'penDrawHandle') {
       const dist = Math.hypot(pt.x - drag.startDoc.x, pt.y - drag.startDoc.y);
@@ -1352,6 +1449,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'penMoveNode') {
       setPenNodes((prev) =>
         prev.map((n, i) => {
@@ -1363,6 +1461,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       );
       return;
     }
+
 
     if (drag.kind === 'penMoveHandle') {
       setPenNodes((prev) =>
@@ -1383,6 +1482,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'movePenPath') {
       const dx = pt.x - drag.startDoc.x;
       const dy = pt.y - drag.startDoc.y;
@@ -1400,6 +1500,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'marqueeAnchor' && marquee && marquee.kind === 'polygon') {
       onChangeMarquee?.({
         ...marquee,
@@ -1408,12 +1509,14 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'moveLasso') {
       const dx = pt.x - drag.startDoc.x;
       const dy = pt.y - drag.startDoc.y;
       setPolyLassoPoints(drag.origPoints.map((p) => ({ x: p.x + dx, y: p.y + dy })));
       return;
     }
+
 
     if (drag.kind === 'drawShape') {
       const nextPt = e.shiftKey
@@ -1423,6 +1526,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'curveCtrl') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
       if (layer && layer.type === 'shape') {
@@ -1430,6 +1534,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       }
       return;
     }
+
 
     if (drag.kind === 'polyPoint') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
@@ -1451,6 +1556,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       }
       return;
     }
+
 
     if (drag.kind === 'lineEndpoint') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
@@ -1478,6 +1584,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'boxSelect') {
       const minX = Math.min(drag.startDoc.x, pt.x);
       const maxX = Math.max(drag.startDoc.x, pt.x);
@@ -1498,6 +1605,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       }
       return;
     }
+
 
     if (drag.kind === 'move') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
@@ -1608,6 +1716,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'cropEdge') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
       if (!layer || layer.type !== 'image') return;
@@ -1672,6 +1781,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       return;
     }
 
+
     if (drag.kind === 'rotate') {
       const curAngle = Math.atan2(pt.y - drag.centerDoc.y, pt.x - drag.centerDoc.x);
       const deltaDeg = ((curAngle - drag.startAngle) * 180) / Math.PI;
@@ -1683,6 +1793,129 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       onUpdateLayer(drag.layerId, { rotation: Math.round(nextRot) });
       return;
     }
+
+
+    if (drag.kind === 'radialCenter') {
+      const layer = doc.layers.find((l) => l.id === drag.layerId);
+      if (!layer) return;
+      const rad = (-drag.rot * Math.PI) / 180;
+      const dx = pt.x - drag.cx;
+      const dy = pt.y - drag.cy;
+      const localX = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const localY = dx * Math.sin(rad) + dy * Math.cos(rad);
+      const nextCX = clamp((localX - drag.bounds.x) / Math.max(1, drag.bounds.w), -0.5, 1.5);
+      const nextCY = clamp((localY - drag.bounds.y) / Math.max(1, drag.bounds.h), -0.5, 1.5);
+
+      if (layer.type === 'shape') {
+        const key = drag.target === 'fill' ? 'fillGradient' : 'strokeGradient';
+        const curGrad = layer.props[key];
+        if (!curGrad) return;
+        onUpdateLayer(layer.id, {
+          props: {
+            ...layer.props,
+            [key]: { ...curGrad, centerX: nextCX, centerY: nextCY },
+          },
+        });
+      } else if (layer.type === 'text') {
+        if (drag.target === 'stroke-1' || drag.target === 'stroke-2') {
+          const extraIdx = drag.target === 'stroke-1' ? 0 : 1;
+          const extras = [...(layer.props.style.extraStrokes ?? [])];
+          const item = extras[extraIdx];
+          if (!item?.gradient) return;
+          extras[extraIdx] = { ...item, gradient: { ...item.gradient, centerX: nextCX, centerY: nextCY } };
+          onUpdateLayer(layer.id, {
+            props: {
+              ...layer.props,
+              style: { ...layer.props.style, extraStrokes: extras },
+            },
+          });
+        } else {
+          const key = drag.target === 'fill' ? 'fillGradient' : 'strokeGradient';
+          const curGrad = layer.props.style[key];
+          if (!curGrad) return;
+          onUpdateLayer(layer.id, {
+            props: {
+              ...layer.props,
+              style: {
+                ...layer.props.style,
+                [key]: { ...curGrad, centerX: nextCX, centerY: nextCY },
+              },
+            },
+          });
+        }
+      }
+      return;
+    }
+
+    if (drag.kind === 'rainbowStop') {
+      const layer = doc.layers.find((l) => l.id === drag.layerId);
+      if (!layer) return;
+      const rad = (-drag.rot * Math.PI) / 180;
+      const dx = pt.x - drag.cx;
+      const dy = pt.y - drag.cy;
+      const localX = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const localY = dx * Math.sin(rad) + dy * Math.cos(rad);
+      const vx = drag.x1 - drag.x0;
+      const vy = drag.y1 - drag.y0;
+      const lenSq = vx * vx + vy * vy;
+      const t = lenSq > 1e-6 ? clamp(((localX - drag.x0) * vx + (localY - drag.y0) * vy) / lenSq, 0, 1) : 0.5;
+      const nextPos = Math.round(t * 100);
+      const perpDist = (localX - drag.x0) * drag.nx + (localY - drag.y0) * drag.ny;
+      let nextOffset = clamp(perpDist / Math.max(1, drag.perpHalf), -1.2, 1.2);
+      // Gentle snap to straight line when very close to 0
+      if (Math.abs(nextOffset) < 0.04) nextOffset = 0;
+      nextOffset = Math.round(nextOffset * 100) / 100;
+
+      if (layer.type === 'shape') {
+        const key = drag.target === 'fill' ? 'fillGradient' : 'strokeGradient';
+        const curGrad = layer.props[key];
+        if (!curGrad) return;
+        const nextStops = curGrad.stops.map((s) =>
+          s.id === drag.stopId ? { ...s, position: nextPos, offset: nextOffset } : s
+        );
+        onUpdateLayer(layer.id, {
+          props: {
+            ...layer.props,
+            [key]: { ...curGrad, stops: nextStops },
+          },
+        });
+      } else if (layer.type === 'text') {
+        if (drag.target === 'stroke-1' || drag.target === 'stroke-2') {
+          const extraIdx = drag.target === 'stroke-1' ? 0 : 1;
+          const extras = [...(layer.props.style.extraStrokes ?? [])];
+          const item = extras[extraIdx];
+          if (!item?.gradient) return;
+          const nextStops = item.gradient.stops.map((s) =>
+            s.id === drag.stopId ? { ...s, position: nextPos, offset: nextOffset } : s
+          );
+          extras[extraIdx] = { ...item, gradient: { ...item.gradient, stops: nextStops } };
+          onUpdateLayer(layer.id, {
+            props: {
+              ...layer.props,
+              style: { ...layer.props.style, extraStrokes: extras },
+            },
+          });
+        } else {
+          const key = drag.target === 'fill' ? 'fillGradient' : 'strokeGradient';
+          const curGrad = layer.props.style[key];
+          if (!curGrad) return;
+          const nextStops = curGrad.stops.map((s) =>
+            s.id === drag.stopId ? { ...s, position: nextPos, offset: nextOffset } : s
+          );
+          onUpdateLayer(layer.id, {
+            props: {
+              ...layer.props,
+              style: {
+                ...layer.props.style,
+                [key]: { ...curGrad, stops: nextStops },
+              },
+            },
+          });
+        }
+      }
+      return;
+    }
+
 
     if (drag.kind === 'distort') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
@@ -1742,6 +1975,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       });
       return;
     }
+
 
     if (drag.kind === 'resize') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
@@ -1948,6 +2182,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       });
       return;
     }
+
     onCommitHistory();
     setDrag({
       kind: 'resize',
@@ -1966,7 +2201,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
   const startRotate = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!selectedLayer || selectedLayer.locked || selectedLayer.type !== 'shape') return;
+    if (!selectedLayer || selectedLayer.locked || (selectedLayer.type !== 'shape' && selectedLayer.type !== 'text')) return;
     const pt = screenToDoc(e.clientX, e.clientY);
     const centerDoc = {
       x: selectedLayer.x + selectedLayer.width / 2,
@@ -1978,13 +2213,17 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       layerId: selectedLayer.id,
       centerDoc,
       startAngle: Math.atan2(pt.y - centerDoc.y, pt.x - centerDoc.x),
-      origRotation: selectedLayer.rotation,
+      origRotation: selectedLayer.rotation || 0,
     });
   };
 
   const bgImg = doc.background.image;
   const bgEditActive =
-    Boolean(bgImg?.src) && !isPenTool(activeTool) && (drag?.kind === 'bgMove' || drag?.kind === 'bgResize' || (bgModDown && !drag));
+    Boolean(bgImg?.src) &&
+    !isPenTool(activeTool) &&
+    (drag?.kind === 'bgMove' ||
+      drag?.kind === 'bgResize' ||
+      (bgModDown && !drag && selectedLayer?.type !== 'text'));
 
   const getBgBox = () => {
     if (!bgImg?.src) return null;
@@ -2029,7 +2268,14 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   const useBrushCursor =
     activeTool === 'brush' && !spaceDown && !bgEditActive && !contextMenu && !inlineEditId;
   const useRotateCursor =
-    !spaceDown && !bgEditActive && !contextMenu && !inlineEditId && (drag?.kind === 'rotate' || (hoverRotate && selectedLayer?.type === 'shape' && !selectedLayer.locked));
+    !spaceDown &&
+    !bgEditActive &&
+    !contextMenu &&
+    !inlineEditId &&
+    (drag?.kind === 'rotate' ||
+      (hoverRotate &&
+        (selectedLayer?.type === 'shape' || selectedLayer?.type === 'text') &&
+        !selectedLayer.locked));
 
   const cursor =
     activeTool === 'hand' || spaceDown
@@ -2166,7 +2412,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           if (hit) {
             if (!selectedIds.includes(hit.id)) {
               const groupMembers = hit.groupId
-                ? doc.layers.filter((l) => l.groupId === hit.groupId).map((l) => l.id)
+                ? [hit.id, ...doc.layers.filter((l) => l.groupId === hit.groupId && l.id !== hit.id).map((l) => l.id)]
                 : [hit.id];
               onSelect(groupMembers);
             }
@@ -2198,6 +2444,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         >
           <canvas
             ref={canvasRef}
+            data-main-canvas="true"
             width={CANVAS_WIDTH}
             height={CANVAS_HEIGHT}
             style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT, display: 'block' }}
@@ -3400,7 +3647,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                 )}
                 {!selectedLayer.locked && (
                   <>
-                    {selectedLayer.type === 'shape' && (() => {
+                    {(selectedLayer.type === 'shape' || selectedLayer.type === 'text') && (() => {
                       const zoneSize = Math.max(22, 28 / Math.max(0.4, zoom));
                       const offset = Math.max(12, 16 / Math.max(0.4, zoom));
                       const rotZoneBase: React.CSSProperties = {
@@ -3412,12 +3659,26 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                         pointerEvents: 'auto',
                         zIndex: 22,
                       };
-                      const corners: { key: string; top: string; left: string; mt: number; ml: number }[] = [
-                        { key: 'nw', top: '0%', left: '0%', mt: -offset, ml: -offset },
-                        { key: 'ne', top: '0%', left: '100%', mt: -offset, ml: offset },
-                        { key: 'se', top: '100%', left: '100%', mt: offset, ml: offset },
-                        { key: 'sw', top: '100%', left: '0%', mt: offset, ml: -offset },
-                      ];
+                      const corners: { key: string; top: string; left: string; mt: number; ml: number }[] = distortCornersLocal
+                        ? (['nw', 'ne', 'se', 'sw'] as const).map((key) => {
+                            const p = distortCornersLocal[key];
+                            const pct = cornerToPct(p);
+                            const len = Math.hypot(p.x, p.y) || 1;
+                            const dist = offset * Math.SQRT2;
+                            return {
+                              key,
+                              top: pct.top,
+                              left: pct.left,
+                              mt: (p.y / len) * dist,
+                              ml: (p.x / len) * dist,
+                            };
+                          })
+                        : [
+                            { key: 'nw', top: '0%', left: '0%', mt: -offset, ml: -offset },
+                            { key: 'ne', top: '0%', left: '100%', mt: -offset, ml: offset },
+                            { key: 'se', top: '100%', left: '100%', mt: offset, ml: offset },
+                            { key: 'sw', top: '100%', left: '0%', mt: offset, ml: -offset },
+                          ];
                       return corners.map((c) => (
                         <div
                           key={`rot-${c.key}`}
@@ -3474,6 +3735,314 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               </div>
             );
           })()}
+
+          {/* Radial Gradient Center Handle (circle with crosshair) */}
+          {radialCenterEdit &&
+            selectedLayer &&
+            !selectedLayer.locked &&
+            selectedLayer.id === radialCenterEdit.layerId &&
+            (() => {
+              const grad =
+                selectedLayer.type === 'shape'
+                  ? radialCenterEdit.target === 'fill'
+                    ? selectedLayer.props.fillGradient
+                    : selectedLayer.props.strokeGradient
+                  : selectedLayer.type === 'text'
+                    ? radialCenterEdit.target === 'fill'
+                      ? selectedLayer.props.style.fillGradient
+                      : radialCenterEdit.target === 'stroke'
+                        ? selectedLayer.props.style.strokeGradient
+                        : radialCenterEdit.target === 'stroke-1'
+                          ? selectedLayer.props.style.extraStrokes?.[0]?.gradient
+                          : selectedLayer.props.style.extraStrokes?.[1]?.gradient
+                    : undefined;
+              if (!grad?.enabled || grad.type !== 'radial') return null;
+
+              let cx = selectedLayer.x + selectedLayer.width / 2;
+              let cy = selectedLayer.y + selectedLayer.height / 2;
+              let rot = selectedLayer.rotation || 0;
+              let bounds = {
+                x: -selectedLayer.width / 2,
+                y: -selectedLayer.height / 2,
+                w: Math.max(1, selectedLayer.width),
+                h: Math.max(1, selectedLayer.height),
+              };
+
+              if (
+                selectedLayer.type === 'shape' &&
+                (selectedLayer.props.kind === 'line' ||
+                  selectedLayer.props.kind === 'polyline' ||
+                  selectedLayer.props.kind === 'arrow' ||
+                  selectedLayer.props.kind === 'curvedArrow' ||
+                  selectedLayer.props.kind === 'brush')
+              ) {
+                const pts = selectedLayer.props.points ?? [];
+                const allPts =
+                  selectedLayer.props.kind === 'curvedArrow' && selectedLayer.props.curveControl
+                    ? [...pts, selectedLayer.props.curveControl]
+                    : pts;
+                if (allPts.length > 0) {
+                  let minX = Infinity,
+                    maxX = -Infinity,
+                    minY = Infinity,
+                    maxY = -Infinity;
+                  for (const p of allPts) {
+                    if (p.x < minX) minX = p.x;
+                    if (p.x > maxX) maxX = p.x;
+                    if (p.y < minY) minY = p.y;
+                    if (p.y > maxY) maxY = p.y;
+                  }
+                  cx = 0;
+                  cy = 0;
+                  rot = 0;
+                  bounds = {
+                    x: minX,
+                    y: minY,
+                    w: Math.max(1, maxX - minX),
+                    h: Math.max(1, maxY - minY),
+                  };
+                }
+              }
+
+              const localX = bounds.x + bounds.w * (grad.centerX ?? 0.5);
+              const localY = bounds.y + bounds.h * (grad.centerY ?? 0.5);
+              const rad = (rot * Math.PI) / 180;
+              const docX = cx + localX * Math.cos(rad) - localY * Math.sin(rad);
+              const docY = cy + localX * Math.sin(rad) + localY * Math.cos(rad);
+              const handlePx = Math.max(24, 30 / Math.max(0.35, zoom));
+
+              return (
+                <div
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    onCommitHistory();
+                    setDrag({
+                      kind: 'radialCenter',
+                      layerId: selectedLayer.id,
+                      target: radialCenterEdit.target,
+                      bounds,
+                      cx,
+                      cy,
+                      rot,
+                    });
+                  }}
+                  title={tr('드래그해 원형 그라데이션 중심점 이동', 'Drag to move radial gradient center')}
+                  style={{
+                    position: 'absolute',
+                    left: docX,
+                    top: docY,
+                    width: handlePx,
+                    height: handlePx,
+                    transform: 'translate(-50%, -50%)',
+                    cursor: drag?.kind === 'radialCenter' ? 'grabbing' : 'move',
+                    pointerEvents: 'auto',
+                    zIndex: 45,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <svg
+                    width={handlePx}
+                    height={handlePx}
+                    viewBox="0 0 28 28"
+                    fill="none"
+                    style={{ display: 'block', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.65))' }}
+                  >
+                    <circle cx="14" cy="14" r="10.5" stroke="#0f172a" strokeWidth="3.5" fill="rgba(255,255,255,0.16)" />
+                    <circle cx="14" cy="14" r="10.5" stroke="#ffffff" strokeWidth="1.8" />
+                    <line x1="14" y1="6.5" x2="14" y2="21.5" stroke="#0f172a" strokeWidth="3.2" strokeLinecap="round" />
+                    <line x1="6.5" y1="14" x2="21.5" y2="14" stroke="#0f172a" strokeWidth="3.2" strokeLinecap="round" />
+                    <line x1="14" y1="6.5" x2="14" y2="21.5" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" />
+                    <line x1="6.5" y1="14" x2="21.5" y2="14" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" />
+                    <circle cx="14" cy="14" r="2.2" fill="#e62e2d" stroke="#ffffff" strokeWidth="0.9" />
+                  </svg>
+                </div>
+              );
+            })()}
+
+          {/* Rainbow Gradient On-Canvas Stop Handles */}
+          {rainbowStopsEdit &&
+            selectedLayer &&
+            !selectedLayer.locked &&
+            selectedLayer.id === rainbowStopsEdit.layerId &&
+            (() => {
+              const grad =
+                selectedLayer.type === 'shape'
+                  ? rainbowStopsEdit.target === 'fill'
+                    ? selectedLayer.props.fillGradient
+                    : selectedLayer.props.strokeGradient
+                  : selectedLayer.type === 'text'
+                    ? rainbowStopsEdit.target === 'fill'
+                      ? selectedLayer.props.style.fillGradient
+                      : rainbowStopsEdit.target === 'stroke'
+                        ? selectedLayer.props.style.strokeGradient
+                        : rainbowStopsEdit.target === 'stroke-1'
+                          ? selectedLayer.props.style.extraStrokes?.[0]?.gradient
+                          : selectedLayer.props.style.extraStrokes?.[1]?.gradient
+                    : undefined;
+              if (!grad?.enabled || grad.type !== 'rainbow' || !grad.stops?.length) return null;
+
+              let cx = selectedLayer.x + selectedLayer.width / 2;
+              let cy = selectedLayer.y + selectedLayer.height / 2;
+              let rot = selectedLayer.rotation || 0;
+              let bounds = {
+                x: -selectedLayer.width / 2,
+                y: -selectedLayer.height / 2,
+                w: Math.max(1, selectedLayer.width),
+                h: Math.max(1, selectedLayer.height),
+              };
+
+              if (
+                selectedLayer.type === 'shape' &&
+                (selectedLayer.props.kind === 'line' ||
+                  selectedLayer.props.kind === 'polyline' ||
+                  selectedLayer.props.kind === 'arrow' ||
+                  selectedLayer.props.kind === 'curvedArrow' ||
+                  selectedLayer.props.kind === 'brush')
+              ) {
+                const pts = selectedLayer.props.points ?? [];
+                const allPts =
+                  selectedLayer.props.kind === 'curvedArrow' && selectedLayer.props.curveControl
+                    ? [...pts, selectedLayer.props.curveControl]
+                    : pts;
+                if (allPts.length > 0) {
+                  let minX = Infinity,
+                    maxX = -Infinity,
+                    minY = Infinity,
+                    maxY = -Infinity;
+                  for (const p of allPts) {
+                    if (p.x < minX) minX = p.x;
+                    if (p.x > maxX) maxX = p.x;
+                    if (p.y < minY) minY = p.y;
+                    if (p.y > maxY) maxY = p.y;
+                  }
+                  cx = 0;
+                  cy = 0;
+                  rot = 0;
+                  bounds = {
+                    x: minX,
+                    y: minY,
+                    w: Math.max(1, maxX - minX),
+                    h: Math.max(1, maxY - minY),
+                  };
+                }
+              }
+
+              const { x0, y0, x1, y1, nx, ny, perpHalf } = computeLinearGradientEndpoints(grad.angle ?? 90, bounds);
+              const rad = (rot * Math.PI) / 180;
+              const cos = Math.cos(rad);
+              const sin = Math.sin(rad);
+              const toDoc = (lx: number, ly: number) => ({
+                x: cx + lx * cos - ly * sin,
+                y: cy + lx * sin + ly * cos,
+              });
+              const handlePx = Math.max(18, 22 / Math.max(0.35, zoom));
+
+              const stopDocPoints = grad.stops.map((stop, idx) => {
+                const t = clamp((stop.position ?? 0) / 100, 0, 1);
+                const off = stop.offset ?? 0;
+                const lx = x0 + (x1 - x0) * t + nx * (off * perpHalf);
+                const ly = y0 + (y1 - y0) * t + ny * (off * perpHalf);
+                return { stop, idx, dp: toDoc(lx, ly) };
+              });
+              const sortedCurvePts = [...stopDocPoints]
+                .sort((a, b) => (a.stop.position ?? 0) - (b.stop.position ?? 0))
+                .map((item) => item.dp);
+              const curvePathD = buildCatmullRomSvgPath(sortedCurvePts);
+
+              return (
+                <>
+                  <svg
+                    width={CANVAS_WIDTH}
+                    height={CANVAS_HEIGHT}
+                    viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      overflow: 'visible',
+                      pointerEvents: 'none',
+                      zIndex: 44,
+                    }}
+                  >
+                    <path
+                      d={curvePathD}
+                      fill="none"
+                      stroke="#0f172a"
+                      strokeWidth={px1 * 3.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={curvePathD}
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth={px1 * 1.8}
+                      strokeDasharray={`${px1 * 6} ${px1 * 4}`}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  {stopDocPoints.map(({ stop, idx, dp }) => {
+                    const isDraggingThis = drag?.kind === 'rainbowStop' && drag.stopId === stop.id;
+                    return (
+                      <div
+                        key={`rb-stop-${stop.id}`}
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                          onCommitHistory();
+                          setDrag({
+                            kind: 'rainbowStop',
+                            layerId: selectedLayer.id,
+                            target: rainbowStopsEdit.target,
+                            stopId: stop.id,
+                            x0,
+                            y0,
+                            x1,
+                            y1,
+                            nx,
+                            ny,
+                            perpHalf,
+                            cx,
+                            cy,
+                            rot,
+                          });
+                        }}
+                        title={tr(
+                          `색상 #${idx + 1} (${Math.round(stop.position ?? 0)}%) - 좌우/상하 드래그해 간격·곡선 조절`,
+                          `Stop #${idx + 1} (${Math.round(stop.position ?? 0)}%) - Drag to adjust position & curve`
+                        )}
+                        style={{
+                          position: 'absolute',
+                          left: dp.x,
+                          top: dp.y,
+                          width: handlePx,
+                          height: handlePx,
+                          transform: 'translate(-50%, -50%)',
+                          borderRadius: '50%',
+                          background: stop.color,
+                          border: `${px1 * 2.4}px solid #ffffff`,
+                          boxShadow: `0 0 0 ${px1 * 1.4}px #0f172a, 0 ${px1 * 2}px ${px1 * 6}px rgba(0,0,0,0.55)`,
+                          cursor: isDraggingThis ? 'grabbing' : 'grab',
+                          pointerEvents: 'auto',
+                          zIndex: isDraggingThis ? 47 : 46,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: Math.max(10, 11 / Math.max(0.45, zoom)),
+                          fontWeight: 700,
+                          color: '#ffffff',
+                          textShadow: '0 1px 2px rgba(0,0,0,0.85)',
+                          userSelect: 'none',
+                        }}
+                      >
+                        {idx + 1}
+                      </div>
+                    );
+                  })}
+                </>
+              );
+            })()}
 
           {/* Curved Arrow Control Handle */}
           {selectedLayer &&

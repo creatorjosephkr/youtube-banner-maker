@@ -961,7 +961,7 @@ const RAW_STARTER_TEMPLATES: StarterTemplate[] = [
           align: 'left',
         }),
         rectLayer('스탯 박스 1', 1580, 580, 410, 118, '#FACC15', 10),
-        textLayer('스탯 1 텍스트', 'DAY 365 CHALLENGE', 1600, 610, 370, 58, {
+        textLayer('스탯 1 글자', 'DAY 365 CHALLENGE', 1600, 610, 370, 58, {
           fontFamily: 'AM_Jalnan',
           fontDisplayName: '여기어때 잘난체',
           fontSource: 'embedded',
@@ -970,7 +970,7 @@ const RAW_STARTER_TEMPLATES: StarterTemplate[] = [
           align: 'center',
         }),
         rectLayer('스탯 박스 2', 1580, 722, 410, 118, 'rgba(255,255,255,0.08)', 10, '#FA8900', 3),
-        textLayer('스탯 2 텍스트', '월 · 수 · 금 AM 06:00', 1600, 754, 370, 56, {
+        textLayer('스탯 2 글자', '월 · 수 · 금 AM 06:00', 1600, 754, 370, 56, {
           fontFamily: 'AM_GmarketSansTTFBold',
           fontDisplayName: 'G마켓 산스 B',
           fontSource: 'embedded',

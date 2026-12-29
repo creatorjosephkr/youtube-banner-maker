@@ -57,6 +57,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
   const searchRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const previewedRef = useRef(false);
+  const previewedItemRef = useRef<FontOption | null>(null);
 
   const downloadedGoogleFamilies = useMemo(() => {
     const set = new Set<string>();
@@ -131,6 +132,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
   const openDropdown = () => {
     computePosition();
     previewedRef.current = false;
+    previewedItemRef.current = null;
     setError(null);
     const list = allEmbedded.length > 0 ? filteredEmbedded : filteredGoogle;
     if (allEmbedded.length === 0) setTab('google');
@@ -144,6 +146,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
     if (previewedRef.current) {
       onCancelPreview();
       previewedRef.current = false;
+      previewedItemRef.current = null;
     }
     setOpen(false);
   };
@@ -151,6 +154,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
   const previewItem = (item: FontOption) => {
     if (item.source === 'embedded') {
       previewedRef.current = true;
+      previewedItemRef.current = item;
       void ensureFontLoaded(item.family).then((loaded) => {
         if (loaded) setLoadedTick((t) => t + 1);
       });
@@ -165,6 +169,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
       try {
         await onDownloadGoogleFont(item.family);
         previewedRef.current = false;
+        previewedItemRef.current = null;
         onCommitFont(item.family, item.family, 'google');
         setOpen(false);
       } catch (e) {
@@ -176,25 +181,35 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
     }
     void ensureFontLoaded(item.family);
     previewedRef.current = false;
+    previewedItemRef.current = null;
     onCommitFont(item.family, item.displayName, item.source);
     setOpen(false);
   };
 
-  // Close on outside click
+  // Close on outside click (commit previewed font if clicking on canvas)
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
       if (
         popRef.current &&
-        !popRef.current.contains(e.target as Node) &&
+        !popRef.current.contains(target) &&
         triggerRef.current &&
-        !triggerRef.current.contains(e.target as Node)
+        !triggerRef.current.contains(target)
       ) {
+        if (target?.closest?.('.canvas-region') && previewedRef.current && previewedItemRef.current) {
+          const item = previewedItemRef.current;
+          previewedRef.current = false;
+          previewedItemRef.current = null;
+          onCommitFont(item.family, item.displayName, item.source);
+          setOpen(false);
+          return;
+        }
         closeAndCancel();
       }
     };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('mousedown', onDown, true);
+    return () => window.removeEventListener('mousedown', onDown, true);
   });
 
   // Lazily load visible embedded fonts inside the dropdown list
@@ -326,7 +341,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
                 setTimeout(() => listRef.current?.focus(), 0);
               }}
             >
-              {tr('내장 폰트', 'Embedded')} ({allEmbedded.length})
+              {tr('내장 글꼴', 'Embedded')} ({allEmbedded.length})
             </button>
             <button
               type="button"
@@ -358,7 +373,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
               ref={searchRef}
               className="input"
               style={{ width: '100%', paddingLeft: 26, height: 26, fontSize: 12.5 }}
-              placeholder={tr('폰트 검색... (↑↓ 실시간 미리보기)', 'Search... (↑↓ live preview)')}
+              placeholder={tr('글꼴 검색... (↑↓ 실시간 미리보기)', 'Search... (↑↓ live preview)')}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -483,7 +498,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
                         <span
                           role="button"
                           tabIndex={-1}
-                          title={tr('다운로드된 폰트 삭제', 'Delete downloaded font')}
+                          title={tr('다운로드된 글꼴 삭제', 'Delete downloaded font')}
                           onClick={(e) => {
                             e.stopPropagation();
                             void onDeleteGoogleFont(item.family);

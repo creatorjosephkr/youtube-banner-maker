@@ -177,7 +177,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
           <button type="button" className="btn btn-sm" style={{ padding: '0 4px' }} onClick={() => onAddLayer('image')} title={tr('이미지 레이어 추가', 'Add image layer')}>
             <ImagePlus size={12} /> {tr('이미지', 'Img')}
           </button>
-          <button type="button" className="btn btn-sm" style={{ padding: '0 4px' }} onClick={() => onAddLayer('text')} title={tr('텍스트 레이어 추가', 'Add text layer')}>
+          <button type="button" className="btn btn-sm" style={{ padding: '0 4px' }} onClick={() => onAddLayer('text')} title={tr('글자 레이어 추가', 'Add text layer')}>
             <Type size={12} /> {tr('글자', 'Text')}
           </button>
           <button type="button" className="btn btn-sm" style={{ padding: '0 4px' }} onClick={() => onAddLayer('shape')} title={tr('도형 레이어 추가', 'Add shape layer')}>
@@ -322,7 +322,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   onClick={(e) => {
                     if (justDraggedRef.current) return;
                     const groupMembers = layer.groupId
-                      ? layers.filter((l) => l.groupId === layer.groupId).map((l) => l.id)
+                      ? [layer.id, ...layers.filter((l) => l.groupId === layer.groupId && l.id !== layer.id).map((l) => l.id)]
                       : [layer.id];
                     if (e.shiftKey || e.metaKey || e.ctrlKey) {
                       if (selected) onSelect(selectedIds.filter((x) => !groupMembers.includes(x)));
@@ -335,7 +335,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                     e.preventDefault();
                     if (!selected) {
                       const groupMembers = layer.groupId
-                        ? layers.filter((l) => l.groupId === layer.groupId).map((l) => l.id)
+                        ? [layer.id, ...layers.filter((l) => l.groupId === layer.groupId && l.id !== layer.id).map((l) => l.id)]
                         : [layer.id];
                       onSelect(groupMembers);
                     }

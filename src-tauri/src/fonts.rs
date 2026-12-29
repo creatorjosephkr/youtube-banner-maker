@@ -14,6 +14,8 @@ pub struct EmbeddedFontItem {
     pub display_name: String,
     pub family_name: String,
     pub weight_label: String,
+    pub supported_weights: Vec<u16>,
+    pub is_variable: bool,
     pub category: String,
     pub file_name: String,
     pub path: String,
@@ -69,40 +71,138 @@ fn nfc(s: &str) -> String {
     s.nfc().collect::<String>()
 }
 
-fn split_family_and_weight(display: &str) -> (String, String) {
-    let suffixes: [(&str, &str); 14] = [
-        (" Extra Light", "Extra Light"),
-        (" Extra Bold", "Extra Bold"),
-        (" Semi Bold", "Semi Bold"),
-        (" SemiBold", "SemiBold"),
-        (" Medium", "Medium"),
-        (" Regular", "Regular"),
-        (" Light", "Light"),
-        (" Thin", "Thin"),
-        (" Bold", "Bold"),
-        (" Black", "Black"),
-        (" B", "Bold (B)"),
-        (" M", "Medium (M)"),
-        (" L", "Light (L)"),
-        (" R", "Regular (R)"),
+fn split_family_and_weight(display: &str) -> (String, String, Option<u16>) {
+    let suffixes: [(&str, &str, u16); 15] = [
+        (" Extra Light", "Extra Light", 200),
+        (" Extra Bold", "Extra Bold", 800),
+        (" Semi Bold", "Semi Bold", 600),
+        (" SemiBold", "SemiBold", 600),
+        (" Medium", "Medium", 500),
+        (" Regular", "Regular", 400),
+        (" Light", "Light", 300),
+        (" Thin", "Thin", 100),
+        (" Bold", "Bold", 700),
+        (" Black", "Black", 900),
+        (" Heavy", "Heavy", 900),
+        (" B", "Bold (B)", 700),
+        (" M", "Medium (M)", 500),
+        (" L", "Light (L)", 300),
+        (" R", "Regular (R)", 400),
     ];
-    for (suffix, label) in suffixes {
+    for (suffix, label, weight) in suffixes {
         if let Some(prefix) = display.strip_suffix(suffix) {
             let fam = prefix.trim();
             if !fam.is_empty() {
-                return (fam.to_string(), label.to_string());
+                return (fam.to_string(), label.to_string(), Some(weight));
             }
         }
     }
-    for (ch, label) in [("B", "Bold (B)"), ("M", "Medium (M)"), ("L", "Light (L)"), ("R", "Regular (R)")] {
+    for (ch, label, weight) in [
+        ("B", "Bold (B)", 700),
+        ("M", "Medium (M)", 500),
+        ("L", "Light (L)", 300),
+        ("R", "Regular (R)", 400),
+    ] {
         let needle = format!("체{}", ch);
         if display.ends_with(&needle) {
             let chars: Vec<char> = display.chars().collect();
             let fam: String = chars[..chars.len() - 1].iter().collect();
-            return (fam, label.to_string());
+            return (fam, label.to_string(), Some(weight));
         }
     }
-    (display.to_string(), "Regular".to_string())
+    (display.to_string(), "Regular".to_string(), None)
+}
+
+fn snap_weight_to_css(raw: u16) -> u16 {
+    let clamped = raw.clamp(100, 900);
+    let rounded = ((clamped + 50) / 100) * 100;
+    rounded.clamp(100, 900)
+}
+
+fn inspect_sfnt_weights(path: &Path) -> (Vec<u16>, bool) {
+    let Ok(data) = fs::read(path) else {
+        return (vec![400], false);
+    };
+    if data.len() < 12 {
+        return (vec![400], false);
+    }
+    let sfnt_ver = &data[0..4];
+    let valid_sfnt = sfnt_ver == [0x00, 0x01, 0x00, 0x00]
+        || sfnt_ver == b"OTTO"
+        || sfnt_ver == b"true"
+        || sfnt_ver == b"typ1";
+    if !valid_sfnt {
+        return (vec![400], false);
+    }
+    let num_tables = u16::from_be_bytes([data[4], data[5]]) as usize;
+    let mut fvar_range: Option<(usize, usize)> = None;
+    let mut os2_range: Option<(usize, usize)> = None;
+
+    for i in 0..num_tables {
+        let off = 12 + i * 16;
+        if off + 16 > data.len() {
+            break;
+        }
+        let tag = &data[off..off + 4];
+        let tbl_off = u32::from_be_bytes([data[off + 8], data[off + 9], data[off + 10], data[off + 11]]) as usize;
+        let tbl_len = u32::from_be_bytes([data[off + 12], data[off + 13], data[off + 14], data[off + 15]]) as usize;
+        if tag == b"fvar" {
+            fvar_range = Some((tbl_off, tbl_len));
+        } else if tag == b"OS/2" {
+            os2_range = Some((tbl_off, tbl_len));
+        }
+    }
+
+    if let Some((fvar_off, _)) = fvar_range {
+        if fvar_off + 12 <= data.len() {
+            let axes_off = u16::from_be_bytes([data[fvar_off + 4], data[fvar_off + 5]]) as usize;
+            let axis_count = u16::from_be_bytes([data[fvar_off + 8], data[fvar_off + 9]]) as usize;
+            let axis_size = u16::from_be_bytes([data[fvar_off + 10], data[fvar_off + 11]]) as usize;
+            if axis_size >= 16 {
+                for a in 0..axis_count {
+                    let aoff = fvar_off + axes_off + a * axis_size;
+                    if aoff + 16 > data.len() {
+                        break;
+                    }
+                    if &data[aoff..aoff + 4] == b"wght" {
+                        let min_fixed = i32::from_be_bytes([
+                            data[aoff + 4],
+                            data[aoff + 5],
+                            data[aoff + 6],
+                            data[aoff + 7],
+                        ]);
+                        let max_fixed = i32::from_be_bytes([
+                            data[aoff + 12],
+                            data[aoff + 13],
+                            data[aoff + 14],
+                            data[aoff + 15],
+                        ]);
+                        let min_w = (min_fixed as f64) / 65536.0;
+                        let max_w = (max_fixed as f64) / 65536.0;
+                        let standard: [u16; 9] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+                        let supported: Vec<u16> = standard
+                            .into_iter()
+                            .filter(|&w| (w as f64) >= min_w - 0.5 && (w as f64) <= max_w + 0.5)
+                            .collect();
+                        if !supported.is_empty() {
+                            return (supported, true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some((os2_off, _)) = os2_range {
+        if os2_off + 6 <= data.len() {
+            let weight_class = u16::from_be_bytes([data[os2_off + 4], data[os2_off + 5]]);
+            if weight_class > 0 {
+                return (vec![snap_weight_to_css(weight_class)], false);
+            }
+        }
+    }
+
+    (vec![400], false)
 }
 
 fn font_format_for(path: &Path) -> &'static str {
@@ -213,7 +313,15 @@ fn list_embedded_fonts_sync(app: &AppHandle) -> Result<Vec<EmbeddedFontCategory>
                 continue;
             };
 
-            let (family_name, weight_label) = split_family_and_weight(&display);
+            let (family_name, weight_label, explicit_weight) = split_family_and_weight(&display);
+            let (inspected_weights, is_variable) = inspect_sfnt_weights(font_path);
+            let supported_weights = if is_variable {
+                inspected_weights
+            } else if let Some(w) = explicit_weight {
+                vec![w]
+            } else {
+                inspected_weights
+            };
             let css_family = safe_css_family(&file_key);
             current_items.push(EmbeddedFontItem {
                 id: format!("emb:{}", file_key),
@@ -221,6 +329,8 @@ fn list_embedded_fonts_sync(app: &AppHandle) -> Result<Vec<EmbeddedFontCategory>
                 display_name: display,
                 family_name,
                 weight_label,
+                supported_weights,
+                is_variable,
                 category: current_category.clone(),
                 file_name: file_key,
                 path: font_path.to_string_lossy().to_string(),
@@ -254,12 +364,15 @@ fn list_embedded_fonts_sync(app: &AppHandle) -> Result<Vec<EmbeddedFontCategory>
                         .and_then(|s| s.to_str())
                         .unwrap_or("Google Font")
                         .replace('_', " ");
+                    let (supported_weights, is_variable) = inspect_sfnt_weights(&p);
                     google_items.push(EmbeddedFontItem {
                         id: format!("gf:{}", fname),
                         family: stem.clone(),
                         display_name: stem.clone(),
                         family_name: stem,
                         weight_label: "Cached".to_string(),
+                        supported_weights,
+                        is_variable,
                         category: "Google Fonts (저장됨)".to_string(),
                         file_name: fname,
                         path: p.to_string_lossy().to_string(),
@@ -290,6 +403,8 @@ pub struct DownloadedGoogleFont {
     pub family: String,
     pub path: String,
     pub format: String,
+    pub supported_weights: Vec<u16>,
+    pub is_variable: bool,
 }
 
 #[tauri::command]
@@ -344,7 +459,7 @@ pub async fn download_google_font(family: String) -> Result<DownloadedGoogleFont
 
     let font_url = font_url.ok_or_else(|| {
         if last_err.is_empty() {
-            "Google Fonts에서 폰트 파일을 찾지 못했습니다.".to_string()
+            "Google Fonts에서 글꼴 파일을 찾지 못했습니다.".to_string()
         } else {
             format!("Google Fonts 연결 실패: {}", last_err)
         }
@@ -354,7 +469,7 @@ pub async fn download_google_font(family: String) -> Result<DownloadedGoogleFont
         .get(&font_url)
         .send()
         .await
-        .map_err(|e| format!("폰트 다운로드 실패: {}", e))?
+        .map_err(|e| format!("글꼴 다운로드 실패: {}", e))?
         .bytes()
         .await
         .map_err(|e| e.to_string())?;
@@ -381,6 +496,7 @@ pub async fn download_google_font(family: String) -> Result<DownloadedGoogleFont
     }
     let out_path = dir.join(format!("{}.{}", safe_name, ext));
     fs::write(&out_path, &bytes).map_err(|e| e.to_string())?;
+    let (supported_weights, is_variable) = inspect_sfnt_weights(&out_path);
 
     Ok(DownloadedGoogleFont {
         family: family_trimmed,
@@ -392,6 +508,8 @@ pub async fn download_google_font(family: String) -> Result<DownloadedGoogleFont
         } else {
             "truetype".to_string()
         },
+        supported_weights,
+        is_variable,
     })
 }
 

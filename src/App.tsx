@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Power, X } from 'lucide-react';
 import {
   CANVAS_HEIGHT,
@@ -14,6 +14,7 @@ import {
   type CanvasLayer,
   type ClipartItem,
   type FontCategory,
+  type GradientEditTarget,
   type MarqueeSelection,
   type Point,
   type SafeZoneOptions,
@@ -34,7 +35,10 @@ import {
   downloadGoogleFont,
   getPlatformInfo,
   isTauri,
+  deleteCustomTemplate,
   listCustomClipart,
+  listCustomTemplates,
+  type CustomTemplateItem,
   listEmbeddedFonts,
   loadProjectFile,
   loadSettings,
@@ -51,7 +55,13 @@ import {
 } from './services/tauriBridge';
 import { I18nProvider, type Language } from './i18n';
 import { renderThumbnailDataUrl } from './utils/canvasRender';
-import { loadFontByPath, registerEmbeddedFontCatalog, unloadFont } from './utils/fontLoader';
+import {
+  getDefaultWeightForFont,
+  getFontSupportedWeights,
+  loadFontByPath,
+  registerEmbeddedFontCatalog,
+  unloadFont,
+} from './utils/fontLoader';
 import { clamp, colorsApproxEqual } from './utils/color';
 import { TopToolbar, type ObjectAlignAction } from './components/TopToolbar';
 import { LeftToolRail } from './components/LeftToolRail';
@@ -62,6 +72,7 @@ import { ClipartModal } from './components/ClipartPanel';
 import { BgRemoveModal } from './components/BgRemoveModal';
 import { ShapeImageMaskModal } from './components/ShapeImageMaskModal';
 import { ExportModal } from './components/ExportModal';
+import { SaveTemplateModal } from './components/SaveTemplateModal';
 import { YouTubePublishModal } from './components/YouTubePublishModal';
 import { StartModal, type StartModalStep } from './components/StartModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -107,10 +118,10 @@ export default function App() {
   const tr = useCallback((ko: string, en: string) => (lang === 'ko' ? ko : en), [lang]);
 
   useEffect(() => {
-    const fromText = lang === 'en' ? '텍스트를 입력하세요' : 'Enter your text';
-    const toText = lang === 'en' ? 'Enter your text' : '텍스트를 입력하세요';
-    const fromName = lang === 'en' ? '새 텍스트' : 'New Text';
-    const toName = lang === 'en' ? 'New Text' : '새 텍스트';
+    const fromText = lang === 'en' ? '글자를 입력하세요' : 'Enter your text';
+    const toText = lang === 'en' ? 'Enter your text' : '글자를 입력하세요';
+    const fromName = lang === 'en' ? '새 글자' : 'New Text';
+    const toName = lang === 'en' ? 'New Text' : '새 글자';
     setDoc((prev) => {
       let changed = false;
       const nextLayers = prev.layers.map((l) => {
@@ -158,7 +169,7 @@ export default function App() {
     fontDisplayName: 'Noto Sans KR',
     fontSource: 'system',
     fontSize: 84,
-    fontWeight: 800,
+    fontWeight: 400,
     italic: false,
     color: '#FFFFFF',
     useGradient: false,
@@ -191,6 +202,8 @@ export default function App() {
   });
   const [textDefaultPresetId, setTextDefaultPresetId] = useState<string>('none');
   const [pendingClipart, setPendingClipart] = useState<ClipartItem | null>(null);
+  const [radialCenterEdit, setRadialCenterEdit] = useState<{ layerId: string; target: GradientEditTarget } | null>(null);
+  const [rainbowStopsEdit, setRainbowStopsEdit] = useState<{ layerId: string; target: GradientEditTarget } | null>(null);
   useEffect(() => {
     if (activeTool !== 'arrow' && activeTool !== 'curvedArrow') {
       setPendingStampId(null);
@@ -198,6 +211,66 @@ export default function App() {
   }, [activeTool]);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layers');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!radialCenterEdit) return;
+    if (selectedIds[0] !== radialCenterEdit.layerId) {
+      setRadialCenterEdit(null);
+      return;
+    }
+    const layer = doc.layers.find((l) => l.id === radialCenterEdit.layerId);
+    if (!layer) {
+      setRadialCenterEdit(null);
+      return;
+    }
+    const grad =
+      layer.type === 'shape'
+        ? radialCenterEdit.target === 'fill'
+          ? layer.props.fillGradient
+          : layer.props.strokeGradient
+        : layer.type === 'text'
+          ? radialCenterEdit.target === 'fill'
+            ? layer.props.style.fillGradient
+            : radialCenterEdit.target === 'stroke'
+              ? layer.props.style.strokeGradient
+              : radialCenterEdit.target === 'stroke-1'
+                ? layer.props.style.extraStrokes?.[0]?.gradient
+                : layer.props.style.extraStrokes?.[1]?.gradient
+          : undefined;
+    if (!grad?.enabled || grad.type !== 'radial') {
+      setRadialCenterEdit(null);
+    }
+  }, [radialCenterEdit, selectedIds, doc.layers]);
+
+  useEffect(() => {
+    if (!rainbowStopsEdit) return;
+    if (selectedIds[0] !== rainbowStopsEdit.layerId) {
+      setRainbowStopsEdit(null);
+      return;
+    }
+    const layer = doc.layers.find((l) => l.id === rainbowStopsEdit.layerId);
+    if (!layer) {
+      setRainbowStopsEdit(null);
+      return;
+    }
+    const grad =
+      layer.type === 'shape'
+        ? rainbowStopsEdit.target === 'fill'
+          ? layer.props.fillGradient
+          : layer.props.strokeGradient
+        : layer.type === 'text'
+          ? rainbowStopsEdit.target === 'fill'
+            ? layer.props.style.fillGradient
+            : rainbowStopsEdit.target === 'stroke'
+              ? layer.props.style.strokeGradient
+              : rainbowStopsEdit.target === 'stroke-1'
+                ? layer.props.style.extraStrokes?.[0]?.gradient
+                : layer.props.style.extraStrokes?.[1]?.gradient
+          : undefined;
+    if (!grad?.enabled || grad.type !== 'rainbow') {
+      setRainbowStopsEdit(null);
+    }
+  }, [rainbowStopsEdit, selectedIds, doc.layers]);
   const [zoom, setZoom] = useState(0.42);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const cursorTextRef = useRef<HTMLSpanElement>(null);
@@ -242,7 +315,9 @@ export default function App() {
   const [bgRemoveOpen, setBgRemoveOpen] = useState(false);
   const [shapeImageOpen, setShapeImageOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [youtubePublishOpen, setYoutubePublishOpen] = useState(false);
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplateItem[]>([]);
   // Open project hub automatically on app launch
   const [startOpen, setStartOpen] = useState(true);
   const [startStep, setStartStep] = useState<StartModalStep>('hub');
@@ -260,7 +335,13 @@ export default function App() {
   const [marqueeRadius, setMarqueeRadius] = useState<number>(0);
   const marqueeClipboardRef = useRef<{ src: string; x: number; y: number; width: number; height: number; name: string } | null>(null);
   const pendingActionRef = useRef<(() => void | Promise<void>) | null>(null);
-  const fontBackupRef = useRef<{ layerId: string; fontFamily: string; fontDisplayName: string; fontSource: 'embedded' | 'google' | 'system' } | null>(null);
+  const fontBackupRef = useRef<{
+    layerId: string;
+    fontFamily: string;
+    fontDisplayName: string;
+    fontSource: 'embedded' | 'google' | 'system';
+    fontWeight: number;
+  } | null>(null);
   const dirtyRef = useRef(dirty);
 
   useEffect(() => {
@@ -292,9 +373,12 @@ export default function App() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Apply theme attribute to document root and sync native window theme
-  useEffect(() => {
+  // Apply theme attribute to document root before child effects run, and sync native window theme
+  useLayoutEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
+  }, [settings.theme]);
+
+  useEffect(() => {
     if (isTauri()) {
       import('@tauri-apps/api/core')
         .then(({ invoke }) => invoke('set_window_theme', { theme: settings.theme }))
@@ -330,6 +414,7 @@ export default function App() {
       .catch(() => {});
     getPlatformInfo().then(setPlatformInfo).catch(() => {});
     listCustomClipart().then(setCustomClipart).catch(() => {});
+    listCustomTemplates().then(setCustomTemplates).catch(() => {});
     listEmbeddedFonts()
       .then((cats) => {
         setEmbeddedFonts(cats);
@@ -723,7 +808,7 @@ export default function App() {
       const h = 130;
       const newLayer: CanvasLayer = {
         id: uid(),
-        name: tr('새 텍스트', 'New Text'),
+        name: tr('새 글자', 'New Text'),
         type: 'text',
         visible: true,
         locked: false,
@@ -735,7 +820,7 @@ export default function App() {
         height: h,
         rotation: 0,
         props: {
-          text: tr('텍스트를 입력하세요', 'Enter your text'),
+          text: tr('글자를 입력하세요', 'Enter your text'),
           presetId: textDefaultPresetId,
           style: { ...textDefaults },
         },
@@ -1052,6 +1137,7 @@ export default function App() {
     setDoc((prev) => ({ ...prev, layers: [...prev.layers, ...typoPreview.layers] }));
     setSelectedIds([]);
     setTypoPreview(null);
+    setActiveTool('select');
     notify(
       tr(
         `${preset?.nameKo ?? '타이포그래피'}를 그룹으로 캔버스에 적용했습니다.`,
@@ -1177,10 +1263,15 @@ export default function App() {
         const shrink = e.key === '[' || e.code === 'BracketLeft';
         const step = e.shiftKey ? 10 : 2;
         setBrushSize((prev) => clamp(prev + (shrink ? -step : step), 1, 120));
-      } else if (e.key === 'Escape' && (pendingStampId || pendingClipart || typoPreview)) {
+      } else if (
+        e.key === 'Escape' &&
+        (pendingStampId || pendingClipart || typoPreview || radialCenterEdit || rainbowStopsEdit)
+      ) {
         setPendingStampId(null);
         setPendingClipart(null);
         setTypoPreview(null);
+        setRadialCenterEdit(null);
+        setRainbowStopsEdit(null);
       } else if ((e.key === 'Backspace' || e.key === 'Delete') && !marquee && selectedIds.length > 0) {
         commitHistory();
         setDoc((prev) => ({ ...prev, layers: prev.layers.filter((l) => !selectedIds.includes(l.id)) }));
@@ -1802,6 +1893,10 @@ export default function App() {
         onOpen={() => runWithUnsavedCheck(() => { setStartStep('open'); setStartOpen(true); })}
         onSave={() => { void handleSaveProject(false); }}
         onSaveAs={() => { void handleSaveProject(true); }}
+        onSaveAsTemplate={() => {
+          setStartStep('my-templates');
+          setStartOpen(true);
+        }}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onZoomIn={() => setZoom((z) => clamp(z * 1.15, 0.1, 6))}
@@ -1912,6 +2007,8 @@ export default function App() {
           typoPreviewLayers={typoPreview?.layers ?? null}
           onConfirmTypoPreview={handleConfirmTypoPreview}
           onCancelTypoPreview={() => setTypoPreview(null)}
+          radialCenterEdit={radialCenterEdit}
+          rainbowStopsEdit={rainbowStopsEdit}
           onRequestShapeCreateModal={(kind, pt) => setShapeCreateModal({ kind, pt })}
           marquee={marquee}
           onChangeMarquee={setMarquee}
@@ -2150,8 +2247,15 @@ export default function App() {
                 fontFamily: selectedLayer.props.style.fontFamily,
                 fontDisplayName: selectedLayer.props.style.fontDisplayName,
                 fontSource: selectedLayer.props.style.fontSource,
+                fontWeight: selectedLayer.props.style.fontWeight,
               };
             }
+            const backup = fontBackupRef.current;
+            const supported = getFontSupportedWeights(family, embeddedFonts);
+            const nextWeight =
+              backup && backup.fontFamily === family && supported.includes(backup.fontWeight)
+                ? backup.fontWeight
+                : getDefaultWeightForFont(family, embeddedFonts);
             setDoc((prev) => ({
               ...prev,
               layers: prev.layers.map((l) =>
@@ -2165,6 +2269,7 @@ export default function App() {
                           fontFamily: family,
                           fontDisplayName: displayName,
                           fontSource: source,
+                          fontWeight: nextWeight,
                         },
                       },
                     }
@@ -2175,17 +2280,34 @@ export default function App() {
           onCommitFont={(family, displayName, source) => {
             if (!selectedLayer || selectedLayer.type !== 'text') {
               if (activeTool === 'text') {
-                setTextDefaults((prev) => ({
-                  ...prev,
-                  fontFamily: family,
-                  fontDisplayName: displayName,
-                  fontSource: source,
-                }));
+                setTextDefaults((prev) => {
+                  const supported = getFontSupportedWeights(family, embeddedFonts);
+                  const nextWeight =
+                    prev.fontFamily === family && supported.includes(prev.fontWeight)
+                      ? prev.fontWeight
+                      : getDefaultWeightForFont(family, embeddedFonts);
+                  return {
+                    ...prev,
+                    fontFamily: family,
+                    fontDisplayName: displayName,
+                    fontSource: source,
+                    fontWeight: nextWeight,
+                  };
+                });
               }
               return;
             }
             const backup = fontBackupRef.current;
             fontBackupRef.current = null;
+            const prevFamily =
+              backup && backup.layerId === selectedLayer.id ? backup.fontFamily : selectedLayer.props.style.fontFamily;
+            const prevWeight =
+              backup && backup.layerId === selectedLayer.id ? backup.fontWeight : selectedLayer.props.style.fontWeight;
+            const supported = getFontSupportedWeights(family, embeddedFonts);
+            const nextWeight =
+              prevFamily === family && supported.includes(prevWeight)
+                ? prevWeight
+                : getDefaultWeightForFont(family, embeddedFonts);
             setHistory((prev) => [
               ...prev.slice(-(MAX_HISTORY - 1)),
               backup && backup.layerId === selectedLayer.id
@@ -2202,6 +2324,7 @@ export default function App() {
                                 fontFamily: backup.fontFamily,
                                 fontDisplayName: backup.fontDisplayName,
                                 fontSource: backup.fontSource,
+                                fontWeight: backup.fontWeight,
                               },
                             },
                           }
@@ -2226,6 +2349,7 @@ export default function App() {
                           fontFamily: family,
                           fontDisplayName: displayName,
                           fontSource: source,
+                          fontWeight: nextWeight,
                         },
                       },
                     }
@@ -2250,6 +2374,7 @@ export default function App() {
                           fontFamily: backup.fontFamily,
                           fontDisplayName: backup.fontDisplayName,
                           fontSource: backup.fontSource,
+                          fontWeight: backup.fontWeight,
                         },
                       },
                     }
@@ -2260,7 +2385,7 @@ export default function App() {
           onDownloadGoogleFont={async (family) => {
             const res = await downloadGoogleFont(family);
             if (isTauri() && res.path) {
-              await loadFontByPath(family, res.path, true);
+              await loadFontByPath(family, res.path, true, res.supportedWeights, res.isVariable);
               listEmbeddedFonts()
                 .then((cats) => {
                   setEmbeddedFonts(cats);
@@ -2274,7 +2399,7 @@ export default function App() {
                 // ignore
               }
             }
-            notify(tr(`폰트 적용됨: ${family}`, `Font applied: ${family}`));
+            notify(tr(`글꼴 적용됨: ${family}`, `Font applied: ${family}`));
           }}
           onDeleteGoogleFont={async (family) => {
             await deleteGoogleFont(family);
@@ -2285,6 +2410,7 @@ export default function App() {
             setDoc((prev) => {
               const hasMatch = prev.layers.some((l) => l.type === 'text' && l.props.style.fontFamily === family);
               if (!hasMatch) return prev;
+              const fallbackWeight = getDefaultWeightForFont('Noto Sans KR', embeddedFonts);
               return {
                 ...prev,
                 updatedAt: new Date().toISOString(),
@@ -2299,6 +2425,7 @@ export default function App() {
                             fontFamily: 'Noto Sans KR',
                             fontDisplayName: 'Noto Sans KR',
                             fontSource: 'system',
+                            fontWeight: fallbackWeight,
                           },
                         },
                       }
@@ -2309,12 +2436,30 @@ export default function App() {
             const cats = await listEmbeddedFonts();
             setEmbeddedFonts(cats);
             registerEmbeddedFontCatalog(cats);
-            notify(tr(`폰트 삭제됨: ${family}`, `Font deleted: ${family}`));
+            notify(tr(`글꼴 삭제됨: ${family}`, `Font deleted: ${family}`));
           }}
           onOpenBgRemove={() => setBgRemoveOpen(true)}
           onOpenShapeImage={() => setShapeImageOpen(true)}
           onInsertTypographyPreset={handlePreviewTypographyPreset}
           activeTypoPreviewId={typoPreview?.presetId ?? null}
+          radialCenterEdit={radialCenterEdit}
+          onToggleRadialCenter={(layerId, target) => {
+            setRainbowStopsEdit(null);
+            setRadialCenterEdit((prev) =>
+              prev && prev.layerId === layerId && prev.target === target ? null : { layerId, target }
+            );
+          }}
+          rainbowStopsEdit={rainbowStopsEdit}
+          onToggleRainbowStops={(layerId, target) => {
+            setRadialCenterEdit(null);
+            setRainbowStopsEdit((prev) =>
+              prev && prev.layerId === layerId && prev.target === target ? null : { layerId, target }
+            );
+          }}
+          onActivateRainbowStops={(layerId, target) => {
+            setRadialCenterEdit(null);
+            setRainbowStopsEdit({ layerId, target });
+          }}
           onInsertArrowStamp={(stampId) => {
             const size = 180;
             const newLayer: CanvasLayer = {
@@ -2401,22 +2546,34 @@ export default function App() {
         <FontPickerModal
           embeddedCategories={embeddedFonts}
           currentFamily={selectedLayer.props.style.fontFamily}
-          onSelectFont={(family, displayName, source) =>
+          onSelectFont={(family, displayName, source) => {
+            const supported = getFontSupportedWeights(family, embeddedFonts);
+            const nextWeight =
+              selectedLayer.props.style.fontFamily === family &&
+              supported.includes(selectedLayer.props.style.fontWeight)
+                ? selectedLayer.props.style.fontWeight
+                : getDefaultWeightForFont(family, embeddedFonts);
             updateLayer(
               selectedLayer.id,
               {
                 props: {
                   ...selectedLayer.props,
-                  style: { ...selectedLayer.props.style, fontFamily: family, fontDisplayName: displayName, fontSource: source },
+                  style: {
+                    ...selectedLayer.props.style,
+                    fontFamily: family,
+                    fontDisplayName: displayName,
+                    fontSource: source,
+                    fontWeight: nextWeight,
+                  },
                 },
               },
               true
-            )
-          }
+            );
+          }}
           onDownloadGoogleFont={async (family) => {
             const res = await downloadGoogleFont(family);
             if (isTauri() && res.path) {
-              await loadFontByPath(family, res.path, true);
+              await loadFontByPath(family, res.path, true, res.supportedWeights, res.isVariable);
               listEmbeddedFonts()
                 .then((cats) => {
                   setEmbeddedFonts(cats);
@@ -2430,7 +2587,7 @@ export default function App() {
                 // ignore
               }
             }
-            notify(tr(`폰트 적용됨: ${family}`, `Font applied: ${family}`));
+            notify(tr(`글꼴 적용됨: ${family}`, `Font applied: ${family}`));
           }}
           onClose={() => setFontModalOpen(false)}
         />
@@ -2551,11 +2708,33 @@ export default function App() {
         />
       )}
 
+      {saveTemplateOpen && (
+        <SaveTemplateModal
+          doc={doc}
+          onSaved={(item) => {
+            setCustomTemplates((prev) => [item, ...prev.filter((t) => t.id !== item.id)]);
+            notify(tr(`'${item.name}'이(가) 내 템플릿에 추가되었습니다.`, `'${item.name}' added to My Templates.`));
+          }}
+          onClose={() => setSaveTemplateOpen(false)}
+        />
+      )}
+
       {startOpen && (
         <StartModal
           initialStep={startStep}
           recentProjects={settings.recentProjects}
+          customTemplates={customTemplates}
           defaultCanvasColor={settings.defaultCanvasColor ?? '#FFFFFF'}
+          onDeleteCustomTemplate={async (id) => {
+            try {
+              await deleteCustomTemplate(id);
+              setCustomTemplates((prev) => prev.filter((t) => t.id !== id));
+              notify(tr('내 템플릿을 삭제했습니다.', 'Deleted custom template.'));
+            } catch (e) {
+              notify(e instanceof Error ? e.message : String(e));
+            }
+          }}
+          onOpenSaveTemplate={() => setSaveTemplateOpen(true)}
           onCreateDoc={(newDoc) => {
             setDoc(newDoc);
             setProjectPath(null);

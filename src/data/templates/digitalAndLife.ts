@@ -34,7 +34,7 @@ export const DIGITAL_AND_LIFE_TEMPLATES: StarterTemplate[] = [
           textLayer('채널명', '메이커 공학 노트', 580, 616, 1100, 120, { ...f('AM_GmarketSansTTFBold', 'G마켓 산스 B'), fontSize: 96, color: '#FFFFFF' }),
           textLayer('부제', '3D 프린팅 · PCB 설계 · 전자기기 분해 리뷰', 584, 754, 1020, 48, { ...f('AM_PretendardVariable', '프리텐다드'), fontSize: 30, color: '#BAE6FD' }),
           rectLayer('우측 도장 박스', 1690, 740, 290, 120, 'rgba(125,211,252,0.12)', 8, '#7DD3FC', 2),
-          textLayer('도장 텍스트', 'SCALE 1:1\n매주 토 PM 6', 1705, 760, 260, 82, { ...f('AM_Paperlogy_5Medium', '페이퍼로지 M'), fontSize: 24, color: '#E0F2FE', align: 'center', lineHeight: 1.4 }),
+          textLayer('도장 글자', 'SCALE 1:1\n매주 토 PM 6', 1705, 760, 260, 82, { ...f('AM_Paperlogy_5Medium', '페이퍼로지 M'), fontSize: 24, color: '#E0F2FE', align: 'center', lineHeight: 1.4 }),
         ]
       ),
   },

@@ -201,15 +201,36 @@ export const defaultShapeImageAdjustments = (): ShapeImageAdjustments => ({
   presetId: 'none',
 });
 
+export type GradientKind = 'linear' | 'radial' | 'rainbow';
+
+export interface GradientStop {
+  id: string;
+  color: string;
+  opacity: number;  // 0..1
+  position: number; // 0..100
+  offset?: number;  // perpendicular curve offset (-1.2..1.2, default 0)
+}
+
+export interface GradientConfig {
+  enabled: boolean;
+  type: GradientKind;
+  angle: number; // 0..360
+  centerX?: number; // 0..1 normalized (default 0.5)
+  centerY?: number; // 0..1 normalized (default 0.5)
+  stops: GradientStop[];
+}
+
 export interface ShapeLayerProps {
   kind: ShapeKind;
   fillColor: string;
   fillEnabled: boolean;
   fillOpacity?: number;
+  fillGradient?: GradientConfig;
   imageFill?: ShapeImageFill | null;
   strokeColor: string;
   strokeWidth: number;
   strokeOpacity?: number;
+  strokeGradient?: GradientConfig;
   strokeAlign?: StrokeAlign;
   dashed: boolean;
   cornerRadius: number;
@@ -225,6 +246,16 @@ export interface ShapeLayerProps {
   shadow: ShadowStyle;
 }
 
+export type GradientEditTarget = 'fill' | 'stroke' | 'stroke-1' | 'stroke-2';
+
+export interface TextStrokeItem {
+  enabled?: boolean;
+  color: string;
+  width: number;
+  opacity?: number; // 0..1
+  gradient?: GradientConfig;
+}
+
 export interface TextStyleConfig {
   fontFamily: string;
   fontDisplayName: string;
@@ -237,6 +268,7 @@ export interface TextStyleConfig {
   useGradient: boolean;
   gradientColorEnd: string;
   gradientAngle: number;
+  fillGradient?: GradientConfig;
   align: 'left' | 'center' | 'right' | 'justify';
   letterSpacing: number;
   lineHeight: number;
@@ -244,6 +276,8 @@ export interface TextStyleConfig {
   strokeColor: string;
   strokeWidth: number;
   strokeOpacity?: number; // 0..1
+  strokeGradient?: GradientConfig;
+  extraStrokes?: TextStrokeItem[]; // up to 2 additional outer strokes (max 3 total)
   shadowEnabled: boolean;
   shadowMode?: 'directional' | 'ambient';
   shadowColor: string;
@@ -384,6 +418,8 @@ export interface FontItem {
   displayName: string;
   familyName: string;
   weightLabel: string;
+  supportedWeights?: number[];
+  isVariable?: boolean;
   category: string;
   fileName: string;
   path: string;

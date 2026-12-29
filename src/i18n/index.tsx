@@ -133,7 +133,7 @@ const GOOGLE_FONT_CAT_EN: Record<string, string> = {
 };
 
 export function getFontCategoryLabel(cat: string, lang: Language): string {
-  if (lang === 'ko') return cat;
+  if (lang === 'ko') return cat === '캘리폰트' ? '캘리글꼴' : cat;
   const map: Record<string, string> = {
     ...GOOGLE_FONT_CAT_EN,
     '전체': 'All',
@@ -141,6 +141,7 @@ export function getFontCategoryLabel(cat: string, lang: Language): string {
     '명조체': 'Serif',
     '손글씨체': 'Handwriting',
     '캘리폰트': 'Calligraphy',
+    '캘리글꼴': 'Calligraphy',
     '붓글씨체': 'Brush',
     '장식체': 'Decorative',
     'Google Fonts (저장됨)': 'Google Fonts (Saved)',
@@ -156,6 +157,7 @@ export function getFontCategoryLabel(cat: string, lang: Language): string {
 
 const TEMPLATE_CATEGORY_EN: Record<string, string> = {
   '전체': 'All',
+  '내 템플릿': 'My Templates',
   '테크 · IT': 'Tech & IT',
   '브이로그 · 일상': 'Vlog & Daily',
   '게임 · 라이브': 'Gaming & Live',

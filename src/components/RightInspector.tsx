@@ -4,6 +4,8 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
+  ChevronDown,
+  ChevronUp,
   FlipHorizontal,
   FlipVertical,
   Image as ImageIcon,
@@ -33,15 +35,24 @@ import {
   type ArrowStartStyle,
   type BannerDocument,
   type CanvasLayer,
+  type GradientEditTarget,
   type ShapeImageAdjustments,
   type TextPreset,
+  type TextStrokeItem,
   type TextStyleConfig,
 } from '../types/editor';
 import { PHOTO_COLOR_PRESETS } from '../utils/shapeImageAdjust';
 import { computeAutoTextBounds, resolveTextShadow } from '../utils/canvasRender';
-import { ensureFontLoaded } from '../utils/fontLoader';
+import {
+  FONT_WEIGHT_LABELS,
+  ensureFontLoaded,
+  getFontSupportedWeights,
+  normalizeWeightForFont,
+} from '../utils/fontLoader';
 import { parseColor, rgbaToCss, rgbaToHex } from '../utils/color';
 import { ColorPickerButton } from './PhotoshopColorPicker';
+import { GradientEditor } from './GradientEditor';
+import { buildCssGradient, getNormalizedTextFillGradientForEditor } from '../utils/gradient';
 import { EditableNumberInput, EditableTextInput } from './EditableInputs';
 import { LayersPanel } from './LayersPanel';
 import { LevelsCurvesPanel } from './LevelsCurvesPanel';
@@ -122,6 +133,11 @@ interface RightInspectorProps {
   onDeleteMarquee?: () => void;
   onDuplicateMarqueeToLayer?: () => void;
   onClearMarquee?: () => void;
+  radialCenterEdit?: { layerId: string; target: GradientEditTarget } | null;
+  onToggleRadialCenter?: (layerId: string, target: GradientEditTarget) => void;
+  rainbowStopsEdit?: { layerId: string; target: GradientEditTarget } | null;
+  onToggleRainbowStops?: (layerId: string, target: GradientEditTarget) => void;
+  onActivateRainbowStops?: (layerId: string, target: GradientEditTarget) => void;
 }
 
 export const RightInspector: React.FC<RightInspectorProps> = ({
@@ -182,6 +198,11 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onDeleteMarquee,
   onDuplicateMarqueeToLayer,
   onClearMarquee,
+  radialCenterEdit = null,
+  onToggleRadialCenter,
+  rainbowStopsEdit = null,
+  onToggleRainbowStops,
+  onActivateRainbowStops,
 }) => {
   const { lang, tr } = useI18n();
   const [newPresetName, setNewPresetName] = useState('');
@@ -203,6 +224,12 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   }, [tab]);
   const layer = doc.layers.find((l) => l.id === selectedIds[0]) ?? null;
   const allPresets = [...BUILTIN_TEXT_PRESETS, ...userTextPresets];
+
+  useEffect(() => {
+    if (selectedIds.length > 0 && layer?.type === 'text') {
+      setTextSubTab((prev) => (prev === 'typography' ? 'font' : prev));
+    }
+  }, [selectedIds, layer?.id, layer?.type]);
 
   const fitCoverImage = (l: CanvasLayer & { type: 'image' }, mode: 'cover' | 'contain') => {
     const imgRatio = l.props.naturalWidth / Math.max(1, l.props.naturalHeight);
@@ -232,7 +259,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           <Sparkles size={12} /> {tr('보정', 'Adjust')}
         </button>
         <button type="button" className={`inspector-tab ${tab === 'text' ? 'active' : ''}`} onClick={() => onChangeTab('text')}>
-          <Type size={12} /> {tr('텍스트', 'Text')}
+          <Type size={12} /> {tr('글자', 'Text')}
         </button>
         <button type="button" className={`inspector-tab ${tab === 'layers' ? 'active' : ''}`} onClick={() => onChangeTab('layers')}>
           <Layers size={12} /> {tr('레이어', 'Layers')}
@@ -741,16 +768,35 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </label>
                     {layer.props.fillEnabled && (
                       <>
-                        <div className="field-row">
-                          <span className="field-label">{tr('면 색상', 'Fill Color')}</span>
-                          <ColorPickerButton
-                            color={layer.props.fillColor}
-                            onChange={(c) => onUpdateLayer(layer.id, { props: { ...layer.props, fillColor: c } })}
-                            favorites={favoriteColors}
-                            onAddFavorite={onAddFavoriteColor}
-                            onRemoveFavorite={onRemoveFavoriteColor}
-                          />
-                        </div>
+                        {!layer.props.fillGradient?.enabled && (
+                          <div className="field-row">
+                            <span className="field-label">{tr('면 색상', 'Fill Color')}</span>
+                            <ColorPickerButton
+                              color={layer.props.fillColor}
+                              onChange={(c) => onUpdateLayer(layer.id, { props: { ...layer.props, fillColor: c } })}
+                              favorites={favoriteColors}
+                              onAddFavorite={onAddFavoriteColor}
+                              onRemoveFavorite={onRemoveFavoriteColor}
+                            />
+                          </div>
+                        )}
+                        <GradientEditor
+                          label={tr('면 그라데이션', 'Fill Gradient')}
+                          gradient={layer.props.fillGradient}
+                          baseColor={layer.props.fillColor}
+                          baseOpacity={layer.props.fillOpacity ?? 1}
+                          onChange={(g, commit) =>
+                            onUpdateLayer(layer.id, { props: { ...layer.props, fillGradient: g } }, commit)
+                          }
+                          radialCenterActive={radialCenterEdit?.layerId === layer.id && radialCenterEdit.target === 'fill'}
+                          onToggleRadialCenter={() => onToggleRadialCenter?.(layer.id, 'fill')}
+                          rainbowStopsActive={rainbowStopsEdit?.layerId === layer.id && rainbowStopsEdit.target === 'fill'}
+                          onToggleRainbowStops={() => onToggleRainbowStops?.(layer.id, 'fill')}
+                          onActivateRainbowStops={() => onActivateRainbowStops?.(layer.id, 'fill')}
+                          favorites={favoriteColors}
+                          onAddFavorite={onAddFavoriteColor}
+                          onRemoveFavorite={onRemoveFavoriteColor}
+                        />
                         <div className="slider-row">
                           <div className="slider-header">
                             <span>{tr('면 투명도', 'Fill Opacity')}</span>
@@ -825,27 +871,56 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       gap: 8,
                     }}
                   >
-                    <div className="field-row">
-                      <span className="field-label">{tr('선 색상', 'Stroke Color')}</span>
-                      <ColorPickerButton
-                        color={layer.props.strokeColor}
-                        onChange={(c) =>
-                          onUpdateLayer(
-                            layer.id,
-                            {
-                              props: {
-                                ...layer.props,
-                                strokeColor: c,
-                                strokeWidth: layer.props.strokeWidth > 0 ? layer.props.strokeWidth : 1,
-                              },
-                            }
-                          )
-                        }
-                        favorites={favoriteColors}
-                        onAddFavorite={onAddFavoriteColor}
-                        onRemoveFavorite={onRemoveFavoriteColor}
-                      />
-                    </div>
+                    {!layer.props.strokeGradient?.enabled && (
+                      <div className="field-row">
+                        <span className="field-label">{tr('선 색상', 'Stroke Color')}</span>
+                        <ColorPickerButton
+                          color={layer.props.strokeColor}
+                          onChange={(c) =>
+                            onUpdateLayer(
+                              layer.id,
+                              {
+                                props: {
+                                  ...layer.props,
+                                  strokeColor: c,
+                                  strokeWidth: layer.props.strokeWidth > 0 ? layer.props.strokeWidth : 1,
+                                },
+                              }
+                            )
+                          }
+                          favorites={favoriteColors}
+                          onAddFavorite={onAddFavoriteColor}
+                          onRemoveFavorite={onRemoveFavoriteColor}
+                        />
+                      </div>
+                    )}
+                    <GradientEditor
+                      label={tr('선 그라데이션', 'Stroke Gradient')}
+                      gradient={layer.props.strokeGradient}
+                      baseColor={layer.props.strokeColor}
+                      baseOpacity={layer.props.strokeOpacity ?? 1}
+                      onChange={(g, commit) =>
+                        onUpdateLayer(
+                          layer.id,
+                          {
+                            props: {
+                              ...layer.props,
+                              strokeGradient: g,
+                              strokeWidth: layer.props.strokeWidth > 0 ? layer.props.strokeWidth : 1,
+                            },
+                          },
+                          commit
+                        )
+                      }
+                      radialCenterActive={radialCenterEdit?.layerId === layer.id && radialCenterEdit.target === 'stroke'}
+                      onToggleRadialCenter={() => onToggleRadialCenter?.(layer.id, 'stroke')}
+                      rainbowStopsActive={rainbowStopsEdit?.layerId === layer.id && rainbowStopsEdit.target === 'stroke'}
+                      onToggleRainbowStops={() => onToggleRainbowStops?.(layer.id, 'stroke')}
+                      onActivateRainbowStops={() => onActivateRainbowStops?.(layer.id, 'stroke')}
+                      favorites={favoriteColors}
+                      onAddFavorite={onAddFavoriteColor}
+                      onRemoveFavorite={onRemoveFavoriteColor}
+                    />
                     <div className="slider-row">
                       <div className="slider-header">
                         <span>{tr('선 두께', 'Stroke Width')}</span>
@@ -944,16 +1019,35 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </label>
                     {layer.props.fillEnabled && (
                       <>
-                        <div className="field-row">
-                          <span className="field-label">{tr('면 색상', 'Fill Color')}</span>
-                          <ColorPickerButton
-                            color={layer.props.fillColor}
-                            onChange={(c) => onUpdateLayer(layer.id, { props: { ...layer.props, fillColor: c } })}
-                            favorites={favoriteColors}
-                            onAddFavorite={onAddFavoriteColor}
-                            onRemoveFavorite={onRemoveFavoriteColor}
-                          />
-                        </div>
+                        {!layer.props.fillGradient?.enabled && (
+                          <div className="field-row">
+                            <span className="field-label">{tr('면 색상', 'Fill Color')}</span>
+                            <ColorPickerButton
+                              color={layer.props.fillColor}
+                              onChange={(c) => onUpdateLayer(layer.id, { props: { ...layer.props, fillColor: c } })}
+                              favorites={favoriteColors}
+                              onAddFavorite={onAddFavoriteColor}
+                              onRemoveFavorite={onRemoveFavoriteColor}
+                            />
+                          </div>
+                        )}
+                        <GradientEditor
+                          label={tr('면 그라데이션', 'Fill Gradient')}
+                          gradient={layer.props.fillGradient}
+                          baseColor={layer.props.fillColor}
+                          baseOpacity={layer.props.fillOpacity ?? 1}
+                          onChange={(g, commit) =>
+                            onUpdateLayer(layer.id, { props: { ...layer.props, fillGradient: g } }, commit)
+                          }
+                          radialCenterActive={radialCenterEdit?.layerId === layer.id && radialCenterEdit.target === 'fill'}
+                          onToggleRadialCenter={() => onToggleRadialCenter?.(layer.id, 'fill')}
+                          rainbowStopsActive={rainbowStopsEdit?.layerId === layer.id && rainbowStopsEdit.target === 'fill'}
+                          onToggleRainbowStops={() => onToggleRainbowStops?.(layer.id, 'fill')}
+                          onActivateRainbowStops={() => onActivateRainbowStops?.(layer.id, 'fill')}
+                          favorites={favoriteColors}
+                          onAddFavorite={onAddFavoriteColor}
+                          onRemoveFavorite={onRemoveFavoriteColor}
+                        />
                         <div className="slider-row">
                           <div className="slider-header">
                             <span>{tr('면 투명도', 'Fill Opacity')}</span>
@@ -1056,18 +1150,37 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             <option value="rounded">{tr('둥근 사각형', 'Rounded Square')}</option>
                           </select>
                         </div>
-                        <div className="field-row">
-                          <span className="field-label">{tr('배경 색', 'Background Color')}</span>
-                          <ColorPickerButton
-                            color={layer.props.stampBgColor ?? '#FFFFFF'}
-                            onChange={(c) =>
-                              onUpdateLayer(layer.id, { props: { ...layer.props, stampBgColor: c } })
-                            }
-                            favorites={favoriteColors}
-                            onAddFavorite={onAddFavoriteColor}
-                            onRemoveFavorite={onRemoveFavoriteColor}
-                          />
-                        </div>
+                        {!layer.props.fillGradient?.enabled && (
+                          <div className="field-row">
+                            <span className="field-label">{tr('배경 색', 'Background Color')}</span>
+                            <ColorPickerButton
+                              color={layer.props.stampBgColor ?? '#FFFFFF'}
+                              onChange={(c) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, stampBgColor: c } })
+                              }
+                              favorites={favoriteColors}
+                              onAddFavorite={onAddFavoriteColor}
+                              onRemoveFavorite={onRemoveFavoriteColor}
+                            />
+                          </div>
+                        )}
+                        <GradientEditor
+                          label={tr('배경 그라데이션', 'Background Gradient')}
+                          gradient={layer.props.fillGradient}
+                          baseColor={layer.props.stampBgColor ?? '#FFFFFF'}
+                          baseOpacity={1}
+                          onChange={(g, commit) =>
+                            onUpdateLayer(layer.id, { props: { ...layer.props, fillGradient: g } }, commit)
+                          }
+                          radialCenterActive={radialCenterEdit?.layerId === layer.id && radialCenterEdit.target === 'fill'}
+                          onToggleRadialCenter={() => onToggleRadialCenter?.(layer.id, 'fill')}
+                          rainbowStopsActive={rainbowStopsEdit?.layerId === layer.id && rainbowStopsEdit.target === 'fill'}
+                          onToggleRainbowStops={() => onToggleRainbowStops?.(layer.id, 'fill')}
+                          onActivateRainbowStops={() => onActivateRainbowStops?.(layer.id, 'fill')}
+                          favorites={favoriteColors}
+                          onAddFavorite={onAddFavoriteColor}
+                          onRemoveFavorite={onRemoveFavoriteColor}
+                        />
                       </>
                     )}
                   </>
@@ -1169,7 +1282,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             {/* Text Properties (quick access in Props tab) */}
             {layer?.type === 'text' && (
               <div className="panel-card">
-                <div className="panel-card-title">{tr('텍스트 속성', 'Text Properties')}</div>
+                <div className="panel-card-title">{tr('글자 속성', 'Text Properties')}</div>
                 <div className="slider-row">
                   <div className="slider-header">
                     <span>{tr('글자 크기', 'Font Size')}</span>
@@ -1886,8 +1999,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             patch: Partial<TextStyleConfig>,
             opts?: { commit?: boolean; autoBounds?: boolean; shrinkWidth?: boolean; presetId?: string }
           ) => {
+            const targetFamily = patch.fontFamily ?? textStyle.fontFamily;
+            const normalizedPatch =
+              patch.fontWeight !== undefined
+                ? { ...patch, fontWeight: normalizeWeightForFont(targetFamily, patch.fontWeight, embeddedFonts) }
+                : patch;
             if (isTextLayer) {
-              const nextStyle = { ...layer.props.style, ...patch };
+              const nextStyle = { ...layer.props.style, ...normalizedPatch };
               const bounds = opts?.autoBounds
                 ? computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: opts.shrinkWidth ?? false })
                 : {};
@@ -1904,12 +2022,12 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 opts?.commit
               );
             } else {
-              onChangeTextDefaults(patch, opts?.presetId);
+              onChangeTextDefaults(normalizedPatch, opts?.presetId);
             }
           };
 
           const renderTextSubTabs = () => (
-            <div className="text-subtabs" role="tablist" aria-label={tr('텍스트 설정 메뉴', 'Text Settings Menu')}>
+            <div className="text-subtabs" role="tablist" aria-label={tr('글자 설정 메뉴', 'Text Settings Menu')}>
               <button
                 type="button"
                 role="tab"
@@ -1917,7 +2035,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 className={`text-subtab ${textSubTab === 'font' ? 'active' : ''}`}
                 onClick={() => setTextSubTab('font')}
               >
-                {tr('폰트 설정', 'Font')}
+                {tr('글꼴 설정', 'Font')}
               </button>
               <button
                 type="button"
@@ -1935,7 +2053,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 className={`text-subtab ${textSubTab === 'style' ? 'active' : ''}`}
                 onClick={() => setTextSubTab('style')}
               >
-                {tr('텍스트 스타일', 'Style')}
+                {tr('글자 스타일', 'Style')}
               </button>
             </div>
           );
@@ -2044,9 +2162,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
           const renderTextStylePreview = (preset: TextPreset) => {
             const st = preset.style;
-            const useGrad = Boolean(st.useGradient && st.gradientColorEnd);
+            const customFillGrad = st.fillGradient?.enabled ? st.fillGradient : null;
+            const useGrad = Boolean(customFillGrad || (st.useGradient && st.gradientColorEnd));
             const gradAngle = st.gradientAngle ?? 180;
             const fgColor = st.color ?? '#FFFFFF';
+            const gradCss = customFillGrad
+              ? buildCssGradient(customFillGrad)
+              : `linear-gradient(${gradAngle}deg, ${fgColor}, ${st.gradientColorEnd})`;
             const fontWeight = st.fontWeight ?? 800;
             const italic = st.italic ?? false;
             const fontFamily = st.fontFamily
@@ -2115,7 +2237,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       whiteSpace: 'nowrap',
                       ...(useGrad
                         ? {
-                            background: `linear-gradient(${gradAngle}deg, ${fgColor}, ${st.gradientColorEnd})`,
+                            background: gradCss,
                             WebkitBackgroundClip: 'text',
                             backgroundClip: 'text',
                             WebkitTextFillColor: 'transparent',
@@ -2151,7 +2273,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 {renderTextSubTabs()}
                 <div className="panel-card" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 16 }}>
                   {tr(
-                    '텍스트 레이어를 선택하거나 타이포그래피 탭에서 조합을 클릭해 바로 추가하세요.',
+                    '글자 레이어를 선택하거나 타이포그래피 탭에서 조합을 클릭해 바로 추가하세요.',
                     'Select a text layer or insert a template from the Typography tab.'
                   )}
                 </div>
@@ -2165,7 +2287,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 {renderTextSubTabs()}
                 {/* Text Style Presets */}
                 <div className="panel-card">
-                  <div className="panel-card-title">{tr('텍스트 스타일 프리셋', 'Text Style Presets')}</div>
+                  <div className="panel-card-title">{tr('글자 스타일 프리셋', 'Text Style Presets')}</div>
                   <div
                     style={{
                       display: 'grid',
@@ -2183,7 +2305,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           <button
                             type="button"
                             title={pName}
-                            onClick={() => updateTextStyle({ ...preset.style }, { commit: true, presetId: preset.id })}
+                            onClick={() => updateTextStyle({ extraStrokes: [], ...preset.style }, { commit: true, presetId: preset.id })}
                             style={{
                               width: '100%',
                               display: 'flex',
@@ -2289,7 +2411,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       className="textarea"
                       rows={3}
                       value={layer.props.text}
-                      placeholder={tr('텍스트를 입력하세요', 'Enter your text')}
+                      placeholder={tr('글자를 입력하세요', 'Enter your text')}
                       onChange={(e) => {
                         const nextText = e.target.value;
                         const bounds = computeAutoTextBounds(layer, nextText, layer.props.style, { shrinkWidth: true });
@@ -2301,7 +2423,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
                 {/* Font & Size */}
                 <div className="panel-card">
-                  <div className="panel-card-title">{tr('폰트 · 크기', 'Font & Size')}</div>
+                  <div className="panel-card-title">{tr('글꼴 · 크기', 'Font & Size')}</div>
                   <FontDropdown
                     embeddedCategories={embeddedFonts}
                     currentFamily={textStyle.fontFamily}
@@ -2334,19 +2456,28 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <div className="field-row">
                     <span className="field-label">{tr('글자 굵기', 'Font Weight')}</span>
                     <div style={{ display: 'flex', gap: 4, flex: 1 }}>
-                      <select
-                        className="select"
-                        style={{ flex: 1 }}
-                        value={textStyle.fontWeight}
-                        onChange={(e) => updateTextStyle({ fontWeight: Number(e.target.value) }, { commit: true })}
-                      >
-                        <option value={300}>Light (300)</option>
-                        <option value={400}>Regular (400)</option>
-                        <option value={500}>Medium (500)</option>
-                        <option value={700}>Bold (700)</option>
-                        <option value={800}>ExtraBold (800)</option>
-                        <option value={900}>Black (900)</option>
-                      </select>
+                      {(() => {
+                        const supportedWeights = getFontSupportedWeights(textStyle.fontFamily, embeddedFonts);
+                        const currentWeight = normalizeWeightForFont(
+                          textStyle.fontFamily,
+                          textStyle.fontWeight,
+                          embeddedFonts
+                        );
+                        return (
+                          <select
+                            className="select"
+                            style={{ flex: 1 }}
+                            value={currentWeight}
+                            onChange={(e) => updateTextStyle({ fontWeight: Number(e.target.value) }, { commit: true })}
+                          >
+                            {supportedWeights.map((w) => (
+                              <option key={w} value={w}>
+                                {FONT_WEIGHT_LABELS[w] ?? String(w)}
+                              </option>
+                            ))}
+                          </select>
+                        );
+                      })()}
                       <button
                         type="button"
                         title={tr('기울임 (Italic)', 'Italic')}
@@ -2450,130 +2581,381 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 {/* Color, Stroke, Shadow, Box */}
                 <div className="panel-card">
                   <div className="panel-card-title">{tr('색상 · 외곽선 · 그림자 · 배경 박스', 'Color · Stroke · Shadow · Box')}</div>
-                  <div className="field-row">
-                    <span className="field-label">{tr('글자색', 'Text Color')}</span>
-                    <ColorPickerButton
-                      color={textStyle.color}
-                      onChange={(c) => updateTextStyle({ color: c })}
-                      favorites={favoriteColors}
-                      onAddFavorite={onAddFavoriteColor}
-                      onRemoveFavorite={onRemoveFavoriteColor}
-                    />
-                  </div>
                   {(() => {
                     const parsedText = parseColor(textStyle.color || '#FFFFFF');
                     const textColorOpacity =
                       textStyle.colorOpacity !== undefined ? textStyle.colorOpacity : parsedText.a;
+                    const normalizedFillGrad = getNormalizedTextFillGradientForEditor(textStyle);
+                    const fillGradEnabled = Boolean(normalizedFillGrad?.enabled);
                     return (
-                      <div className="slider-row">
-                        <div className="slider-header">
-                          <span>{tr('투명도', 'Opacity')}</span>
-                          <EditableNumberInput
-                            value={Math.round(textColorOpacity * 100)}
-                            min={0}
-                            max={100}
-                            style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
-                            onCommit={(val) => updateTextStyle({ colorOpacity: val / 100 }, { commit: true })}
-                          />
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={Math.round(textColorOpacity * 100)}
-                          onChange={(e) => updateTextStyle({ colorOpacity: Number(e.target.value) / 100 })}
-                        />
-                      </div>
-                    );
-                  })()}
-                  <label className="field-row" style={{ cursor: 'pointer' }}>
-                    <span>{tr('그라데이션 채우기', 'Gradient Fill')}</span>
-                    <input
-                      type="checkbox"
-                      checked={textStyle.useGradient}
-                      onChange={(e) => updateTextStyle({ useGradient: e.target.checked }, { commit: true })}
-                    />
-                  </label>
-                  {textStyle.useGradient && (
-                    <div className="field-row">
-                      <span className="field-label">{tr('끝색', 'End Color')}</span>
-                      <ColorPickerButton
-                        color={textStyle.gradientColorEnd}
-                        onChange={(c) => updateTextStyle({ gradientColorEnd: c })}
-                        favorites={favoriteColors}
-                        onAddFavorite={onAddFavoriteColor}
-                        onRemoveFavorite={onRemoveFavoriteColor}
-                      />
-                    </div>
-                  )}
-
-                  <label className="field-row" style={{ cursor: 'pointer' }}>
-                    <span>{tr('외곽선', 'Stroke')}</span>
-                    <input
-                      type="checkbox"
-                      checked={textStyle.strokeEnabled}
-                      onChange={(e) => updateTextStyle({ strokeEnabled: e.target.checked }, { commit: true })}
-                    />
-                  </label>
-                  {textStyle.strokeEnabled && (
-                    <>
-                      <div className="field-row">
-                        <span className="field-label">{tr('외곽선 색', 'Stroke Color')}</span>
-                        <ColorPickerButton
-                          color={textStyle.strokeColor}
-                          onChange={(c) => updateTextStyle({ strokeColor: c })}
+                      <>
+                        {!fillGradEnabled && (
+                          <div className="field-row">
+                            <span className="field-label">{tr('글자색', 'Text Color')}</span>
+                            <ColorPickerButton
+                              color={textStyle.color}
+                              onChange={(c) => updateTextStyle({ color: c })}
+                              favorites={favoriteColors}
+                              onAddFavorite={onAddFavoriteColor}
+                              onRemoveFavorite={onRemoveFavoriteColor}
+                            />
+                          </div>
+                        )}
+                        <GradientEditor
+                          label={tr('글자 그라데이션', 'Text Gradient')}
+                          gradient={normalizedFillGrad}
+                          baseColor={textStyle.color}
+                          baseOpacity={textColorOpacity}
+                          defaultEndColor={textStyle.gradientColorEnd || '#FFD400'}
+                          onChange={(g, commit) =>
+                            updateTextStyle(
+                              { fillGradient: g, useGradient: g.enabled, gradientAngle: g.angle },
+                              { commit }
+                            )
+                          }
+                          radialCenterActive={
+                            isTextLayer && radialCenterEdit?.layerId === layer.id && radialCenterEdit.target === 'fill'
+                          }
+                          onToggleRadialCenter={
+                            isTextLayer ? () => onToggleRadialCenter?.(layer.id, 'fill') : undefined
+                          }
+                          rainbowStopsActive={
+                            isTextLayer && rainbowStopsEdit?.layerId === layer.id && rainbowStopsEdit.target === 'fill'
+                          }
+                          onToggleRainbowStops={
+                            isTextLayer ? () => onToggleRainbowStops?.(layer.id, 'fill') : undefined
+                          }
+                          onActivateRainbowStops={
+                            isTextLayer ? () => onActivateRainbowStops?.(layer.id, 'fill') : undefined
+                          }
                           favorites={favoriteColors}
                           onAddFavorite={onAddFavoriteColor}
                           onRemoveFavorite={onRemoveFavoriteColor}
                         />
-                      </div>
-                      <div className="slider-row">
-                        <div className="slider-header">
-                          <span>{tr('외곽선 두께', 'Stroke Width')}</span>
-                          <EditableNumberInput
-                            value={textStyle.strokeWidth}
-                            min={1}
-                            max={24}
-                            style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
-                            onCommit={(val) => updateTextStyle({ strokeWidth: val }, { commit: true })}
-                          />
-                        </div>
-                        <input
-                          type="range"
-                          min={1}
-                          max={24}
-                          value={textStyle.strokeWidth}
-                          onChange={(e) => updateTextStyle({ strokeWidth: Number(e.target.value) })}
-                        />
-                      </div>
-                      {(() => {
-                        const parsedStroke = parseColor(textStyle.strokeColor || '#000000');
-                        const strokeOpacity =
-                          textStyle.strokeOpacity !== undefined ? textStyle.strokeOpacity : parsedStroke.a;
-                        return (
-                          <div className="slider-row">
-                            <div className="slider-header">
-                              <span>{tr('외곽선 투명도', 'Stroke Opacity')}</span>
-                              <EditableNumberInput
-                                value={Math.round(strokeOpacity * 100)}
-                                min={0}
-                                max={100}
-                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
-                                onCommit={(val) => updateTextStyle({ strokeOpacity: val / 100 }, { commit: true })}
-                              />
-                            </div>
-                            <input
-                              type="range"
+                        <div className="slider-row">
+                          <div className="slider-header">
+                            <span>{tr('투명도', 'Opacity')}</span>
+                            <EditableNumberInput
+                              value={Math.round(textColorOpacity * 100)}
                               min={0}
                               max={100}
-                              value={Math.round(strokeOpacity * 100)}
-                              onChange={(e) => updateTextStyle({ strokeOpacity: Number(e.target.value) / 100 })}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                              onCommit={(val) => updateTextStyle({ colorOpacity: val / 100 }, { commit: true })}
                             />
                           </div>
-                        );
-                      })()}
-                    </>
-                  )}
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={Math.round(textColorOpacity * 100)}
+                            onChange={(e) => updateTextStyle({ colorOpacity: Number(e.target.value) / 100 })}
+                          />
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  {(() => {
+                    const extraStrokes = (textStyle.extraStrokes ?? []).slice(0, 2);
+                    const allStrokes: TextStrokeItem[] = [
+                      {
+                        enabled: true,
+                        color: textStyle.strokeColor || '#000000',
+                        width: textStyle.strokeWidth ?? 4,
+                        opacity: textStyle.strokeOpacity,
+                        gradient: textStyle.strokeGradient,
+                      },
+                      ...extraStrokes,
+                    ];
+
+                    const commitStrokes = (nextList: TextStrokeItem[], commit = false) => {
+                      const trimmed = nextList.slice(0, 3);
+                      if (trimmed.length === 0) {
+                        updateTextStyle({ strokeEnabled: false, extraStrokes: [] }, { commit: true });
+                        return;
+                      }
+                      const [first, ...rest] = trimmed;
+                      updateTextStyle(
+                        {
+                          strokeColor: first.color,
+                          strokeWidth: first.width,
+                          strokeOpacity: first.opacity,
+                          strokeGradient: first.gradient,
+                          extraStrokes: rest,
+                        },
+                        { commit }
+                      );
+                    };
+
+                    const patchStrokeAt = (idx: number, patch: Partial<TextStrokeItem>, commit = false) => {
+                      const nextList = allStrokes.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+                      commitStrokes(nextList, commit);
+                    };
+
+                    const moveStroke = (idx: number, dir: -1 | 1) => {
+                      const targetIdx = idx + dir;
+                      if (targetIdx < 0 || targetIdx >= allStrokes.length) return;
+                      const nextList = [...allStrokes];
+                      const tmp = nextList[idx];
+                      nextList[idx] = nextList[targetIdx];
+                      nextList[targetIdx] = tmp;
+                      commitStrokes(nextList, true);
+                    };
+
+                    const removeStroke = (idx: number) => {
+                      const nextList = allStrokes.filter((_, i) => i !== idx);
+                      commitStrokes(nextList, true);
+                    };
+
+                    const addStroke = () => {
+                      if (allStrokes.length >= 3) return;
+                      const prev = allStrokes[allStrokes.length - 1];
+                      const prevParsed = parseColor(prev?.color || '#000000');
+                      const prevLum = 0.299 * prevParsed.r + 0.587 * prevParsed.g + 0.114 * prevParsed.b;
+                      const nextColor =
+                        allStrokes.length === 2
+                          ? prevLum > 140
+                            ? '#000000'
+                            : '#E62E2D'
+                          : prevLum > 140
+                            ? '#000000'
+                            : '#FFFFFF';
+                      const nextList: TextStrokeItem[] = [
+                        ...allStrokes,
+                        {
+                          enabled: true,
+                          color: nextColor,
+                          width: Math.max(4, Math.min(12, prev?.width ?? 6)),
+                          opacity: 1,
+                        },
+                      ];
+                      commitStrokes(nextList, true);
+                    };
+
+                    const strokeTargets: GradientEditTarget[] = ['stroke', 'stroke-1', 'stroke-2'];
+
+                    return (
+                      <>
+                        <div className="field-row">
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={textStyle.strokeEnabled}
+                              onChange={(e) => updateTextStyle({ strokeEnabled: e.target.checked }, { commit: true })}
+                            />
+                            <span>{tr('외곽선', 'Stroke')}</span>
+                          </label>
+                          {textStyle.strokeEnabled && allStrokes.length < 3 && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={addStroke}
+                              style={{ height: 22, padding: '0 7px', fontSize: 11.5 }}
+                            >
+                              <Plus size={12} />
+                              {tr(`추가 (${allStrokes.length}/3)`, `Add (${allStrokes.length}/3)`)}
+                            </button>
+                          )}
+                        </div>
+                        {textStyle.strokeEnabled && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {allStrokes.map((sItem, idx) => {
+                              const parsedStroke = parseColor(sItem.color || '#000000');
+                              const strokeOpacity =
+                                sItem.opacity !== undefined ? sItem.opacity : parsedStroke.a;
+                              const targetKey = strokeTargets[idx];
+                              const posHint =
+                                allStrokes.length === 1
+                                  ? ''
+                                  : idx === 0
+                                    ? tr(' (안쪽)', ' (Inner)')
+                                    : idx === allStrokes.length - 1
+                                      ? tr(' (바깥쪽)', ' (Outer)')
+                                      : tr(' (중간)', ' (Mid)');
+
+                              return (
+                                <div
+                                  key={idx}
+                                  style={{
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 6,
+                                    padding: allStrokes.length > 1 ? '8px' : 0,
+                                    borderRadius: 6,
+                                    background: allStrokes.length > 1 ? 'rgba(255,255,255,0.03)' : 'transparent',
+                                    border:
+                                      allStrokes.length > 1 ? '1px solid var(--border-subtle, rgba(255,255,255,0.08))' : 'none',
+                                  }}
+                                >
+                                  {allStrokes.length > 1 && (
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: 6,
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          fontSize: 11.5,
+                                          fontWeight: 600,
+                                          color: 'var(--text-secondary)',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 6,
+                                        }}
+                                      >
+                                        <span
+                                          style={{
+                                            width: 10,
+                                            height: 10,
+                                            borderRadius: '50%',
+                                            background: sItem.gradient?.enabled
+                                              ? buildCssGradient(sItem.gradient)
+                                              : sItem.color,
+                                            border: '1px solid rgba(255,255,255,0.35)',
+                                            display: 'inline-block',
+                                            flexShrink: 0,
+                                          }}
+                                        />
+                                        {tr(`외곽선 ${idx + 1}`, `Stroke ${idx + 1}`)}
+                                        {posHint}
+                                      </span>
+                                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                        <button
+                                          type="button"
+                                          className="btn btn-icon btn-sm"
+                                          disabled={idx === 0}
+                                          title={tr('안쪽으로 이동', 'Move inward')}
+                                          onClick={() => moveStroke(idx, -1)}
+                                          style={{ width: 22, height: 22 }}
+                                        >
+                                          <ChevronUp size={13} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="btn btn-icon btn-sm"
+                                          disabled={idx === allStrokes.length - 1}
+                                          title={tr('바깥쪽으로 이동', 'Move outward')}
+                                          onClick={() => moveStroke(idx, 1)}
+                                          style={{ width: 22, height: 22 }}
+                                        >
+                                          <ChevronDown size={13} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="btn btn-icon btn-sm"
+                                          title={tr('외곽선 삭제', 'Remove stroke')}
+                                          onClick={() => removeStroke(idx)}
+                                          style={{ width: 22, height: 22, color: 'var(--danger, #f87171)' }}
+                                        >
+                                          <Trash2 size={12} />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                  {!sItem.gradient?.enabled && (
+                                    <div className="field-row">
+                                      <span className="field-label">{tr('외곽선 색', 'Stroke Color')}</span>
+                                      <ColorPickerButton
+                                        color={sItem.color}
+                                        onChange={(c) => patchStrokeAt(idx, { color: c })}
+                                        favorites={favoriteColors}
+                                        onAddFavorite={onAddFavoriteColor}
+                                        onRemoveFavorite={onRemoveFavoriteColor}
+                                      />
+                                    </div>
+                                  )}
+                                  <GradientEditor
+                                    label={tr('외곽선 그라데이션', 'Stroke Gradient')}
+                                    gradient={sItem.gradient}
+                                    baseColor={sItem.color}
+                                    baseOpacity={strokeOpacity}
+                                    onChange={(g, commit) => patchStrokeAt(idx, { gradient: g }, commit)}
+                                    radialCenterActive={
+                                      isTextLayer &&
+                                      radialCenterEdit?.layerId === layer.id &&
+                                      radialCenterEdit.target === targetKey
+                                    }
+                                    onToggleRadialCenter={
+                                      isTextLayer ? () => onToggleRadialCenter?.(layer.id, targetKey) : undefined
+                                    }
+                                    rainbowStopsActive={
+                                      isTextLayer &&
+                                      rainbowStopsEdit?.layerId === layer.id &&
+                                      rainbowStopsEdit.target === targetKey
+                                    }
+                                    onToggleRainbowStops={
+                                      isTextLayer ? () => onToggleRainbowStops?.(layer.id, targetKey) : undefined
+                                    }
+                                    onActivateRainbowStops={
+                                      isTextLayer ? () => onActivateRainbowStops?.(layer.id, targetKey) : undefined
+                                    }
+                                    favorites={favoriteColors}
+                                    onAddFavorite={onAddFavoriteColor}
+                                    onRemoveFavorite={onRemoveFavoriteColor}
+                                  />
+                                  <div className="slider-row">
+                                    <div className="slider-header">
+                                      <span>{tr('외곽선 두께', 'Stroke Width')}</span>
+                                      <EditableNumberInput
+                                        value={sItem.width}
+                                        min={1}
+                                        max={24}
+                                        style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                        onCommit={(val) => patchStrokeAt(idx, { width: val }, true)}
+                                      />
+                                    </div>
+                                    <input
+                                      type="range"
+                                      min={1}
+                                      max={24}
+                                      value={sItem.width}
+                                      onChange={(e) => patchStrokeAt(idx, { width: Number(e.target.value) })}
+                                    />
+                                  </div>
+                                  <div className="slider-row">
+                                    <div className="slider-header">
+                                      <span>{tr('외곽선 투명도', 'Stroke Opacity')}</span>
+                                      <EditableNumberInput
+                                        value={Math.round(strokeOpacity * 100)}
+                                        min={0}
+                                        max={100}
+                                        style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                        onCommit={(val) => patchStrokeAt(idx, { opacity: val / 100 }, true)}
+                                      />
+                                    </div>
+                                    <input
+                                      type="range"
+                                      min={0}
+                                      max={100}
+                                      value={Math.round(strokeOpacity * 100)}
+                                      onChange={(e) => patchStrokeAt(idx, { opacity: Number(e.target.value) / 100 })}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            {allStrokes.length < 3 && (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={addStroke}
+                                style={{ width: '100%' }}
+                              >
+                                <Plus size={13} />
+                                {tr(
+                                  `외곽선 추가 (${allStrokes.length}/3)`,
+                                  `Add Stroke (${allStrokes.length}/3)`
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
 
                   <label className="field-row" style={{ cursor: 'pointer' }}>
                     <span>{tr('그림자', 'Shadow')}</span>
@@ -2906,7 +3288,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         </div>
                         <div className="slider-row">
                           <div className="slider-header">
-                            <span>{tr('텍스트 세로 위치', 'Text Vertical Offset')}</span>
+                            <span>{tr('글자 세로 위치', 'Text Vertical Offset')}</span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                               {(st.boxTextOffsetY ?? 0) !== 0 && (
                                 <button

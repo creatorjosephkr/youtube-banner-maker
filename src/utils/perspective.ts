@@ -204,8 +204,56 @@ function drawTexturedTriangle(
   const f = dy0 - b * sx0 - d * sy0;
 
   ctx.transform(a, b, c, d, e, f);
-  ctx.drawImage(img, 0, 0);
+  const minSx = Math.max(0, Math.floor(Math.min(sx0, sx1, sx2)) - 1);
+  const minSy = Math.max(0, Math.floor(Math.min(sy0, sy1, sy2)) - 1);
+  const maxSx = Math.min(img.width, Math.ceil(Math.max(sx0, sx1, sx2)) + 1);
+  const maxSy = Math.min(img.height, Math.ceil(Math.max(sy0, sy1, sy2)) + 1);
+  const sw = maxSx - minSx;
+  const sh = maxSy - minSy;
+  if (sw > 0 && sh > 0) {
+    ctx.drawImage(img, minSx, minSy, sw, sh, minSx, minSy, sw, sh);
+  }
   ctx.restore();
+}
+
+export function computePerspectiveWarpBounds(
+  srcW: number,
+  srcH: number,
+  srcRect: { x: number; y: number; w: number; h: number },
+  dstQuad: [Point, Point, Point, Point]
+): { minX: number; minY: number; width: number; height: number } | null {
+  const srcCorners: [Point, Point, Point, Point] = [
+    { x: srcRect.x, y: srcRect.y },
+    { x: srcRect.x + srcRect.w, y: srcRect.y },
+    { x: srcRect.x + srcRect.w, y: srcRect.y + srcRect.h },
+    { x: srcRect.x, y: srcRect.y + srcRect.h },
+  ];
+  const H = computeHomography(srcCorners, dstQuad);
+  if (!H) return null;
+
+  const fullCorners: Point[] = [];
+  for (const [x, y] of [
+    [0, 0],
+    [srcW, 0],
+    [srcW, srcH],
+    [0, srcH],
+  ]) {
+    const p = projectPoint(H, x, y);
+    if (!p) return null;
+    fullCorners.push(p);
+  }
+
+  const margin = 4;
+  const minX = Math.floor(Math.min(...fullCorners.map((p) => p.x)) - margin);
+  const minY = Math.floor(Math.min(...fullCorners.map((p) => p.y)) - margin);
+  const maxX = Math.ceil(Math.max(...fullCorners.map((p) => p.x)) + margin);
+  const maxY = Math.ceil(Math.max(...fullCorners.map((p) => p.y)) + margin);
+  const width = maxX - minX;
+  const height = maxY - minY;
+  if (width <= 0 || height <= 0 || !Number.isFinite(width) || !Number.isFinite(height)) {
+    return null;
+  }
+  return { minX, minY, width, height };
 }
 
 /**

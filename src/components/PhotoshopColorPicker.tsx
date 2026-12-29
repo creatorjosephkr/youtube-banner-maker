@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Copy, Pipette, Plus, Trash2, X } from 'lucide-react';
 import { clamp, colorsApproxEqual, hsvToRgb, parseColor, rgbaToCss, rgbaToHex, rgbToHsv } from '../utils/color';
 import { EditableNumberInput, EditableTextInput } from './EditableInputs';
@@ -118,6 +119,10 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
   const [alpha, setAlpha] = useState(supportsAlpha ? initRgba.a : 1);
   const [hexInput, setHexInput] = useState(rgbaToHex(initRgba, false));
   const [copied, setCopied] = useState(false);
+  const [pickingCanvas, setPickingCanvas] = useState(false);
+  const [pickPreview, setPickPreview] = useState<{ x: number; y: number; hex: string } | null>(null);
+  const [popPos, setPopPos] = useState<{ top: number; left: number }>(position);
+  const [draggingWin, setDraggingWin] = useState(false);
 
   const popRef = useRef<HTMLDivElement>(null);
   const svRef = useRef<HTMLDivElement>(null);
@@ -130,6 +135,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
   const isFav = favorites.some((f) => colorsApproxEqual(f, currentCss));
 
   useEffect(() => {
+    if (pickingCanvas) return;
     const onDown = (e: MouseEvent) => {
       if (popRef.current && !popRef.current.contains(e.target as Node)) {
         onClose();
@@ -137,7 +143,86 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
-  }, [onClose]);
+  }, [onClose, pickingCanvas]);
+
+  useEffect(() => {
+    if (!pickingCanvas) {
+      setPickPreview(null);
+      return;
+    }
+
+    const sampleAtClient = (clientX: number, clientY: number): string | null => {
+      const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-main-canvas="true"]');
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      if (
+        rect.width <= 0 ||
+        rect.height <= 0 ||
+        clientX < rect.left ||
+        clientX > rect.right ||
+        clientY < rect.top ||
+        clientY > rect.bottom
+      ) {
+        return null;
+      }
+      const px = clamp(Math.floor(((clientX - rect.left) / rect.width) * canvas.width), 0, canvas.width - 1);
+      const py = clamp(Math.floor(((clientY - rect.top) / rect.height) * canvas.height), 0, canvas.height - 1);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      try {
+        const data = ctx.getImageData(px, py, 1, 1).data;
+        return rgbaToHex({ r: data[0], g: data[1], b: data[2], a: 1 }, false);
+      } catch {
+        return null;
+      }
+    };
+
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = 'crosshair';
+
+    const onMove = (e: MouseEvent) => {
+      const hex = sampleAtClient(e.clientX, e.clientY);
+      if (hex) {
+        setPickPreview({ x: e.clientX, y: e.clientY, hex });
+      } else {
+        setPickPreview(null);
+      }
+    };
+
+    const onDown = (e: MouseEvent) => {
+      // Allow clicking the pipette button inside the popover to toggle off
+      if (popRef.current && popRef.current.contains(e.target as Node)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.button === 0) {
+        const hex = sampleAtClient(e.clientX, e.clientY);
+        if (hex) {
+          applyHex(hex);
+        }
+      }
+      setPickingCanvas(false);
+    };
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPickingCanvas(false);
+      }
+    };
+
+    window.addEventListener('mousemove', onMove, true);
+    window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('mousemove', onMove, true);
+      window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [pickingCanvas, alpha]);
 
   const emit = (h: number, s: number, v: number, a: number) => {
     const c = hsvToRgb(h, s, v);
@@ -225,6 +310,11 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
   };
 
   const handleEyedropper = async () => {
+    const mainCanvas = document.querySelector<HTMLCanvasElement>('canvas[data-main-canvas="true"]');
+    if (mainCanvas) {
+      setPickingCanvas((prev) => !prev);
+      return;
+    }
     if ('EyeDropper' in window) {
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -243,21 +333,62 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
     setTimeout(() => setCopied(false), 1200);
   };
 
+  const handleHeaderDrag = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, select, textarea')) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origLeft = popPos.left;
+    const origTop = popPos.top;
+    const rect = popRef.current?.getBoundingClientRect();
+    const w = rect?.width ?? 276;
+    const h = rect?.height ?? 400;
+    setDraggingWin(true);
+
+    const onMove = (ev: MouseEvent) => {
+      const nextLeft = clamp(origLeft + (ev.clientX - startX), 8, Math.max(8, window.innerWidth - w - 8));
+      const nextTop = clamp(origTop + (ev.clientY - startY), 8, Math.max(8, window.innerHeight - Math.min(h, 60) - 8));
+      setPopPos({ left: Math.round(nextLeft), top: Math.round(nextTop) });
+    };
+    const onUp = () => {
+      setDraggingWin(false);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   return (
-    <div ref={popRef} className="cp-popover" style={{ top: position.top, left: position.left }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+    <>
+    <div ref={popRef} className="cp-popover" style={{ top: popPos.top, left: popPos.left }}>
+      <div
+        onMouseDown={handleHeaderDrag}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          cursor: draggingWin ? 'grabbing' : 'grab',
+          userSelect: 'none',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div className="checker-bg" style={{ width: 42, height: 22, borderRadius: 4, overflow: 'hidden', border: '1px solid var(--border-strong)', position: 'relative' }}>
             <div style={{ position: 'absolute', inset: 0, background: currentCss }} />
           </div>
-          <span style={{ fontSize: 13, fontWeight: 700 }}>{tr('컬러 피커', 'Color Picker')}</span>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>{tr('색상 선택', 'Color Picker')}</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
-          {'EyeDropper' in window && (
-            <button type="button" className="btn btn-icon btn-sm" onClick={handleEyedropper} title={tr('화면 스포이드', 'Eyedropper')}>
-              <Pipette size={13} />
-            </button>
-          )}
+          <button
+            type="button"
+            className={`btn btn-icon btn-sm ${pickingCanvas ? 'btn-active' : ''}`}
+            onClick={handleEyedropper}
+            title={tr('캔버스에서 색상 추출 (스포이드)', 'Pick color from canvas (Eyedropper)')}
+          >
+            <Pipette size={13} />
+          </button>
           <button type="button" className="btn btn-icon btn-sm" onClick={copyHex} title={tr('HEX 복사', 'Copy HEX')}>
             <Copy size={13} />
           </button>
@@ -266,6 +397,22 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
           </button>
         </div>
       </div>
+
+      {pickingCanvas && (
+        <div
+          style={{
+            fontSize: 12,
+            color: 'var(--accent-text)',
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border)',
+            borderRadius: 5,
+            padding: '4px 7px',
+            textAlign: 'center',
+          }}
+        >
+          {tr('캔버스에서 원하는 색상을 클릭하세요 (Esc: 취소)', 'Click any color on the canvas (Esc: cancel)')}
+        </div>
+      )}
 
       {copied && <div style={{ fontSize: 12.5, color: 'var(--ok)', textAlign: 'right' }}>{tr('HEX 복사됨', 'HEX Copied')}</div>}
 
@@ -484,5 +631,44 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
         </div>
       </div>
     </div>
+    {pickingCanvas &&
+      pickPreview &&
+      createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            left: pickPreview.x + 18,
+            top: pickPreview.y + 18,
+            zIndex: 9999,
+            pointerEvents: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '4px 8px 4px 5px',
+            borderRadius: 999,
+            background: 'rgba(15, 17, 23, 0.92)',
+            border: '1px solid rgba(255,255,255,0.22)',
+            boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
+            color: '#ffffff',
+            fontSize: 12,
+            fontFamily: 'var(--font-mono)',
+          }}
+        >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: '50%',
+              background: pickPreview.hex,
+              border: '1.5px solid #ffffff',
+              display: 'inline-block',
+              flexShrink: 0,
+            }}
+          />
+          <span>{pickPreview.hex}</span>
+        </div>,
+        document.body
+      )}
+    </>
   );
 };

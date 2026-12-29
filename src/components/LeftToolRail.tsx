@@ -157,7 +157,7 @@ const LASSO_OPTIONS: {
 const TOOL_ITEMS: { id: ToolMode | 'image' | 'clipart' | 'divider'; labelKo: string; labelEn: string; icon: React.ReactNode; titleKo: string; titleEn: string }[] = [
   { id: 'select', labelKo: '선택', labelEn: 'Select', icon: <MousePointer2 size={20} />, titleKo: '선택 / 이동 (V)', titleEn: 'Select / Move (V)' },
   { id: 'image', labelKo: '이미지', labelEn: 'Image', icon: <ImagePlus size={20} />, titleKo: '이미지 불러오기', titleEn: 'Import Image' },
-  { id: 'text', labelKo: '텍스트', labelEn: 'Text', icon: <Type size={20} />, titleKo: '텍스트 추가 (T)', titleEn: 'Add Text (T)' },
+  { id: 'text', labelKo: '글자', labelEn: 'Text', icon: <Type size={20} />, titleKo: '글자 추가 (T)', titleEn: 'Add Text (T)' },
   { id: 'clipart', labelKo: '클립', labelEn: 'Clip', icon: <Sticker size={20} />, titleKo: '클립아트 추가 및 사용자 등록', titleEn: 'Add & Upload Clipart' },
   { id: 'arrow', labelKo: '화살표', labelEn: 'Arrow', icon: <ArrowUpRight size={20} />, titleKo: '화살표 그리기', titleEn: 'Draw Arrow' },
   { id: 'rectangle', labelKo: '사각', labelEn: 'Rect', icon: <Square size={19} />, titleKo: '사각형 그리기', titleEn: 'Draw Rectangle' },
@@ -167,10 +167,10 @@ const TOOL_ITEMS: { id: ToolMode | 'image' | 'clipart' | 'divider'; labelKo: str
   { id: 'curvedArrow', labelKo: '곡선', labelEn: 'Curve', icon: <Spline size={19} />, titleKo: '자유 곡선 화살표 그리기', titleEn: 'Draw Curved Arrow' },
   { id: 'marqueeRect', labelKo: '사각마크', labelEn: 'Marquee', icon: <BoxSelect size={20} />, titleKo: '마크 도구 (클릭하여 종류 선택)', titleEn: 'Marquee Tools (Click to choose)' },
   { id: 'lasso', labelKo: '올가미', labelEn: 'Lasso', icon: <Lasso size={20} />, titleKo: '올가미 도구 (클릭하여 종류 선택)', titleEn: 'Lasso Tools (Click to choose)' },
+  { id: 'pen', labelKo: '펜', labelEn: 'Pen', icon: <PenTool size={19} />, titleKo: '펜 경로 따기 (시작점/더블클릭으로 닫기)', titleEn: 'Pen Path Tool (Click start or double-click to close)' },
   { id: 'brush', labelKo: '붓', labelEn: 'Brush', icon: <Paintbrush size={20} />, titleKo: '붓 그리기 (B)', titleEn: 'Brush Draw (B)' },
   { id: 'divider', labelKo: '', labelEn: '', icon: null, titleKo: '', titleEn: '' },
   { id: 'crop', labelKo: '자르기', labelEn: 'Crop', icon: <Crop size={20} />, titleKo: '선택 이미지 자르기 (C)', titleEn: 'Crop Selected Image (C)' },
-  { id: 'pen', labelKo: '펜', labelEn: 'Pen', icon: <PenTool size={19} />, titleKo: '펜 경로 따기 (시작점/더블클릭으로 닫기)', titleEn: 'Pen Path Tool (Click start or double-click to close)' },
   { id: 'hand', labelKo: '손', labelEn: 'Hand', icon: <Hand size={20} />, titleKo: '캔버스 이동 (Space + 드래그)', titleEn: 'Pan Canvas (Space + Drag)' },
 ];
 

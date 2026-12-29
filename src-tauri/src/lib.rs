@@ -8,6 +8,7 @@ mod fonts;
 mod onnx_bg;
 mod project;
 mod settings;
+mod templates;
 mod youtube;
 
 const BLOG_URL: &str = "https://blog.naver.com/josephk1010";
@@ -261,6 +262,10 @@ pub fn run() {
             youtube::youtube_cancel_connect,
             youtube::youtube_disconnect_account,
             youtube::youtube_upload_banner,
+            templates::list_custom_templates,
+            templates::save_custom_template,
+            templates::load_custom_template,
+            templates::delete_custom_template,
             open_user_guide,
             open_youtube_connect_guide,
             open_external_link,

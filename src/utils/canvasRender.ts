@@ -2,6 +2,7 @@ import type {
   BannerDocument,
   CanvasLayer,
   ClipartLayerProps,
+  GradientConfig,
   ImageLayerProps,
   Point,
   ShadowStyle,
@@ -13,7 +14,14 @@ import { applyAdjustmentsToCanvas, hasNonDefaultPixelAdjustments } from './image
 import { hasShapeImageAdjustments, processShapeImageToCanvas } from './shapeImageAdjust';
 import { clamp, parseColor, rgbaToCss, rgbaToHex } from './color';
 import { getArrowStampDef } from '../data/arrowStamps';
-import { drawPerspectiveWarpedCanvas, getTextDistortedCornersLocal, isTextDistorted } from './perspective';
+import {
+  computePerspectiveWarpBounds,
+  drawPerspectiveWarpedCanvas,
+  getTextDistortedCornersLocal,
+  isTextDistorted,
+} from './perspective';
+import { buildCanvasGradient, resolveTextFillGradient } from './gradient';
+import { isFontLoaded } from './fontLoader';
 
 const imageCache = new Map<string, HTMLImageElement>();
 const adjustedCache = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
@@ -59,9 +67,37 @@ export function clearAdjustedCache(layerId?: string) {
   else adjustedCache.clear();
 }
 
+const MAX_TEXT_WARP_CACHE = 24;
+const textSrcCache = new Map<string, { key: string; canvas: HTMLCanvasElement; padX: number; padY: number }>();
+const textWarpResultCache = new Map<
+  string,
+  { key: string; canvas: HTMLCanvasElement; offsetX: number; offsetY: number }
+>();
+
+export function clearTextWarpCache(layerId?: string) {
+  if (layerId) {
+    textSrcCache.delete(layerId);
+    textWarpResultCache.delete(layerId);
+  } else {
+    textSrcCache.clear();
+    textWarpResultCache.clear();
+  }
+}
+
+function setBoundedCache<T>(map: Map<string, T>, key: string, value: T) {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= MAX_TEXT_WARP_CACHE) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
 let shadowSilCanvas: HTMLCanvasElement | null = null;
 let shadowOutCanvas: HTMLCanvasElement | null = null;
 let shadowMaskCanvas: HTMLCanvasElement | null = null;
+let textStrokeCanvas: HTMLCanvasElement | null = null;
 
 function ensureShadowCanvas(ref: HTMLCanvasElement | null, w: number, h: number): HTMLCanvasElement {
   const c = ref ?? document.createElement('canvas');
@@ -451,13 +487,16 @@ function drawArrowHead(
   angle: number,
   style: ShapeLayerProps['arrowEnd'],
   size: number,
-  color: string,
+  color: string | CanvasGradient | CanvasPattern,
   lineWidth: number
 ) {
   if (style === 'none') return;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const tx = (lx: number, ly: number) => tip.x + lx * cos - ly * sin;
+  const ty = (lx: number, ly: number) => tip.y + lx * sin + ly * cos;
+
   ctx.save();
-  ctx.translate(tip.x, tip.y);
-  ctx.rotate(angle);
   ctx.fillStyle = color;
   ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth;
@@ -466,39 +505,39 @@ function drawArrowHead(
 
   if (style === 'triangle') {
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-size, -size * 0.52);
-    ctx.lineTo(-size * 0.78, 0);
-    ctx.lineTo(-size, size * 0.52);
+    ctx.moveTo(tx(0, 0), ty(0, 0));
+    ctx.lineTo(tx(-size, -size * 0.52), ty(-size, -size * 0.52));
+    ctx.lineTo(tx(-size * 0.78, 0), ty(-size * 0.78, 0));
+    ctx.lineTo(tx(-size, size * 0.52), ty(-size, size * 0.52));
     ctx.closePath();
     ctx.fill();
   } else if (style === 'open') {
     ctx.beginPath();
-    ctx.moveTo(-size * 0.9, -size * 0.5);
-    ctx.lineTo(0, 0);
-    ctx.lineTo(-size * 0.9, size * 0.5);
+    ctx.moveTo(tx(-size * 0.9, -size * 0.5), ty(-size * 0.9, -size * 0.5));
+    ctx.lineTo(tx(0, 0), ty(0, 0));
+    ctx.lineTo(tx(-size * 0.9, size * 0.5), ty(-size * 0.9, size * 0.5));
     ctx.stroke();
   } else if (style === 'openHalfTop') {
     ctx.beginPath();
-    ctx.moveTo(-size * 0.9, -size * 0.52);
-    ctx.lineTo(0, 0);
+    ctx.moveTo(tx(-size * 0.9, -size * 0.52), ty(-size * 0.9, -size * 0.52));
+    ctx.lineTo(tx(0, 0), ty(0, 0));
     ctx.stroke();
   } else if (style === 'openHalfBottom') {
     ctx.beginPath();
-    ctx.moveTo(-size * 0.9, size * 0.52);
-    ctx.lineTo(0, 0);
+    ctx.moveTo(tx(-size * 0.9, size * 0.52), ty(-size * 0.9, size * 0.52));
+    ctx.lineTo(tx(0, 0), ty(0, 0));
     ctx.stroke();
   } else if (style === 'diamond') {
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-size * 0.55, -size * 0.42);
-    ctx.lineTo(-size * 1.1, 0);
-    ctx.lineTo(-size * 0.55, size * 0.42);
+    ctx.moveTo(tx(0, 0), ty(0, 0));
+    ctx.lineTo(tx(-size * 0.55, -size * 0.42), ty(-size * 0.55, -size * 0.42));
+    ctx.lineTo(tx(-size * 1.1, 0), ty(-size * 1.1, 0));
+    ctx.lineTo(tx(-size * 0.55, size * 0.42), ty(-size * 0.55, size * 0.42));
     ctx.closePath();
     ctx.fill();
   } else if (style === 'dot') {
     ctx.beginPath();
-    ctx.arc(-size * 0.35, 0, size * 0.35, 0, Math.PI * 2);
+    ctx.arc(tx(-size * 0.35, 0), ty(-size * 0.35, 0), size * 0.35, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -604,7 +643,9 @@ function drawShapeLayer(
       ctx.save();
       ctx.globalAlpha *= props.fillOpacity ?? 1;
       defineShapePath();
-      ctx.fillStyle = props.fillColor;
+      ctx.fillStyle = props.fillGradient?.enabled
+        ? buildCanvasGradient(ctx, props.fillGradient, { x: dx, y: dy, w: layer.width, h: layer.height })
+        : props.fillColor;
       ctx.fill();
       ctx.restore();
     }
@@ -659,8 +700,16 @@ function drawShapeLayer(
       ctx.shadowBlur = 0;
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
-          ctx.strokeStyle = props.strokeColor;
       const align = props.strokeAlign ?? 'center';
+      const strokePad = align === 'inside' ? 0 : align === 'outside' ? props.strokeWidth : props.strokeWidth / 2;
+      ctx.strokeStyle = props.strokeGradient?.enabled
+        ? buildCanvasGradient(ctx, props.strokeGradient, {
+            x: dx - strokePad,
+            y: dy - strokePad,
+            w: layer.width + strokePad * 2,
+            h: layer.height + strokePad * 2,
+          })
+        : props.strokeColor;
       if (align === 'inside') {
         defineShapePath();
         ctx.clip();
@@ -708,8 +757,25 @@ function drawShapeLayer(
     }
     ctx.save();
     ctx.globalAlpha *= props.strokeOpacity ?? 1;
-    ctx.strokeStyle = props.strokeColor;
-    ctx.fillStyle = props.strokeColor;
+    let brushStyle: string | CanvasGradient | CanvasPattern = props.strokeColor;
+    if (props.strokeGradient?.enabled) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of strokePts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const pad = Math.max(1, props.strokeWidth / 2);
+      brushStyle = buildCanvasGradient(ctx, props.strokeGradient, {
+        x: minX - pad,
+        y: minY - pad,
+        w: Math.max(1, maxX - minX + pad * 2),
+        h: Math.max(1, maxY - minY + pad * 2),
+      });
+    }
+    ctx.strokeStyle = brushStyle;
+    ctx.fillStyle = brushStyle;
     ctx.lineWidth = Math.max(1, props.strokeWidth);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -748,7 +814,14 @@ function drawShapeLayer(
 
     const drawStampGeometry = (target: CanvasRenderingContext2D, centerX: number, centerY: number) => {
       if (props.stampBgEnabled) {
-        target.fillStyle = props.stampBgColor ?? '#FFFFFF';
+        target.fillStyle = props.fillGradient?.enabled
+          ? buildCanvasGradient(target, props.fillGradient, {
+              x: centerX - size / 2,
+              y: centerY - size / 2,
+              w: size,
+              h: size,
+            })
+          : (props.stampBgColor ?? '#FFFFFF');
         target.beginPath();
         if (props.stampBgShape === 'rounded') {
           roundRectPath(target, centerX - size / 2, centerY - size / 2, size, size, size * 0.22);
@@ -760,7 +833,9 @@ function drawShapeLayer(
       target.save();
       target.translate(centerX - 12 * iconScale, centerY - 12 * iconScale);
       target.scale(iconScale, iconScale);
-      target.strokeStyle = props.strokeColor || '#ffffff';
+      target.strokeStyle = props.strokeGradient?.enabled
+        ? buildCanvasGradient(target, props.strokeGradient, { x: 0, y: 0, w: 24, h: 24 })
+        : (props.strokeColor || '#ffffff');
       target.lineWidth = strokeW;
       target.lineCap = 'round';
       target.lineJoin = 'round';
@@ -831,12 +906,31 @@ function drawShapeLayer(
   const hasArrowEnd = props.kind === 'arrow' || props.kind === 'curvedArrow' || (props.kind === 'polyline' && props.arrowEnd !== 'none');
   const pullback = hasArrowEnd ? arrowHeadPullback(props.arrowEnd, headSize, lineW) : 0;
 
+  const allPathPts = props.kind === 'curvedArrow' && props.curveControl ? [...pts, props.curveControl] : pts;
+  let pathMinX = Infinity, pathMaxX = -Infinity, pathMinY = Infinity, pathMaxY = -Infinity;
+  for (const p of allPathPts) {
+    if (p.x < pathMinX) pathMinX = p.x;
+    if (p.x > pathMaxX) pathMaxX = p.x;
+    if (p.y < pathMinY) pathMinY = p.y;
+    if (p.y > pathMaxY) pathMaxY = p.y;
+  }
+  const pathBounds = {
+    x: pathMinX - lineW / 2,
+    y: pathMinY - lineW / 2,
+    w: Math.max(1, pathMaxX - pathMinX + lineW),
+    h: Math.max(1, pathMaxY - pathMinY + lineW),
+  };
+
   const drawPathGeometry = (target: CanvasRenderingContext2D, isSilhouette: boolean) => {
     target.save();
     if (!isSilhouette) {
       target.globalAlpha *= props.strokeOpacity ?? 1;
     }
-    const strokeColor = isSilhouette ? '#000000' : props.strokeColor;
+    const strokeColor: string | CanvasGradient | CanvasPattern = isSilhouette
+      ? '#000000'
+      : props.strokeGradient?.enabled
+        ? buildCanvasGradient(target, props.strokeGradient, pathBounds)
+        : props.strokeColor;
     target.strokeStyle = strokeColor;
     target.lineWidth = lineW;
     target.lineCap = hasArrowEnd ? 'butt' : (props.arrowStart === 'round' ? 'round' : 'butt');
@@ -890,7 +984,11 @@ function drawShapeLayer(
           target.globalAlpha = layer.opacity * (props.fillOpacity ?? 1);
         }
         target.closePath();
-        target.fillStyle = isSilhouette ? '#000000' : props.fillColor;
+        target.fillStyle = isSilhouette
+          ? '#000000'
+          : props.fillGradient?.enabled
+            ? buildCanvasGradient(target, props.fillGradient, pathBounds)
+            : props.fillColor;
         target.fill();
         target.restore();
       }
@@ -944,14 +1042,71 @@ function drawShapeLayer(
 
 let measureCanvas: HTMLCanvasElement | null = null;
 
+function isGradientFullyOpaque(grad: GradientConfig, alphaMult = 1): boolean {
+  if (alphaMult < 0.999) return false;
+  if (!grad.stops || grad.stops.length === 0) return true;
+  return grad.stops.every((s) => {
+    const parsed = parseColor(s.color);
+    const op = s.opacity !== undefined ? s.opacity : parsed.a;
+    return op >= 0.999;
+  });
+}
+
+export interface ResolvedTextStroke {
+  color: string;
+  width: number;
+  opacity: number;
+  gradient?: GradientConfig;
+  isOpaque: boolean;
+}
+
+export function getActiveTextStrokes(style: TextStyleConfig): ResolvedTextStroke[] {
+  if (!style.strokeEnabled) return [];
+  const raw = [
+    {
+      enabled: true,
+      color: style.strokeColor || '#000000',
+      width: style.strokeWidth || 0,
+      opacity: style.strokeOpacity,
+      gradient: style.strokeGradient,
+    },
+    ...(style.extraStrokes ?? []).slice(0, 2),
+  ];
+  const resolved: ResolvedTextStroke[] = [];
+  for (const item of raw) {
+    if (item.enabled === false) continue;
+    const width = Math.max(0, item.width || 0);
+    if (width <= 0) continue;
+    const parsed = parseColor(item.color || '#000000');
+    const opacity = item.opacity !== undefined ? clamp(item.opacity, 0, 1) : clamp(parsed.a, 0, 1);
+    if (opacity <= 0) continue;
+    const isOpaque = item.gradient?.enabled
+      ? isGradientFullyOpaque(item.gradient, opacity)
+      : opacity >= 0.999;
+    resolved.push({
+      color: item.color || '#000000',
+      width,
+      opacity,
+      gradient: item.gradient,
+      isOpaque,
+    });
+  }
+  return resolved;
+}
+
+export function getTotalTextStrokeWidth(style: TextStyleConfig): number {
+  return getActiveTextStrokes(style).reduce((sum, s) => sum + s.width, 0);
+}
+
 export function getTextBoxPadding(style: TextStyleConfig): { padX: number; padY: number } {
+  const totalStrokeW = getTotalTextStrokeWidth(style);
   const padX =
     (style.boxEnabled ? style.boxPaddingX * 2 : 0) +
-    (style.strokeEnabled ? style.strokeWidth * 2 : 0) +
+    totalStrokeW * 2 +
     Math.max(40, Math.round(style.fontSize * 0.5));
   const padY =
     (style.boxEnabled ? style.boxPaddingY * 2 : 0) +
-    (style.strokeEnabled ? style.strokeWidth * 2 : 0) +
+    totalStrokeW * 2 +
     Math.max(20, Math.round(style.fontSize * 0.25));
   return { padX, padY };
 }
@@ -1046,8 +1201,6 @@ export function resolveTextShadow(st: TextStyleConfig): ResolvedTextShadow {
 
   return { mode, colorHex, opacity, distance, size, angle, blur, rgbaColor };
 }
-
-let textWarpCanvas: HTMLCanvasElement | null = null;
 
 function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { type: 'text' }) {
   const props: TextLayerProps = layer.props;
@@ -1149,29 +1302,27 @@ function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer 
     ctx.restore();
   }
 
-  // Fill style (solid or linear gradient)
+  // Fill style (solid or gradient: linear / radial / rainbow)
   const parsedTextColor = parseColor(st.color || '#FFFFFF');
   const textOpacity =
     st.colorOpacity !== undefined ? clamp(st.colorOpacity, 0, 1) : clamp(parsedTextColor.a, 0, 1);
-  let fillStyle: string | CanvasGradient = rgbaToCss({
+  let fillStyle: string | CanvasGradient | CanvasPattern = rgbaToCss({
     r: parsedTextColor.r,
     g: parsedTextColor.g,
     b: parsedTextColor.b,
     a: textOpacity,
   });
-  if (st.useGradient) {
-    const parsedEnd = parseColor(st.gradientColorEnd || '#FFD400');
-    const rad = ((st.gradientAngle - 90) * Math.PI) / 180;
-    const r = Math.max(maxLineW, totalH) / 2;
-    const g = ctx.createLinearGradient(
-      -Math.cos(rad) * r,
-      -Math.sin(rad) * r,
-      Math.cos(rad) * r,
-      Math.sin(rad) * r
+  const textFillGrad = resolveTextFillGradient(st);
+  if (textFillGrad) {
+    const gw = Math.max(1, maxLineW);
+    const gh = Math.max(1, totalH);
+    const gradAlphaMult = st.fillGradient ? textOpacity : 1;
+    fillStyle = buildCanvasGradient(
+      ctx,
+      textFillGrad,
+      { x: -gw / 2, y: -gh / 2 + textYOffset, w: gw, h: gh },
+      gradAlphaMult
     );
-    g.addColorStop(0, rgbaToCss({ r: parsedTextColor.r, g: parsedTextColor.g, b: parsedTextColor.b, a: textOpacity }));
-    g.addColorStop(1, rgbaToCss({ r: parsedEnd.r, g: parsedEnd.g, b: parsedEnd.b, a: textOpacity }));
-    fillStyle = g;
   }
 
   const drawAlignedLine = (targetCtx: CanvasRenderingContext2D, line: string, y: number, mode: 'stroke' | 'fill') => {
@@ -1247,6 +1398,9 @@ function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer 
   const drawLineText = (line: string, y: number, mode: 'stroke' | 'fill') =>
     drawAlignedLine(ctx, line, y, mode);
 
+  const activeStrokes = getActiveTextStrokes(st);
+  const totalStrokeW = activeStrokes.reduce((sum, s) => sum + s.width, 0);
+
   const shadow = resolveTextShadow(st);
   const hasShadow = st.shadowEnabled && shadow.opacity > 0;
 
@@ -1259,7 +1413,7 @@ function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer 
     const localDy = -ox * Math.sin(rotRad) + oy * Math.cos(rotRad);
     // Shadow size is independent of text stroke width
     const spreadStroke = shadow.size * 2;
-    const textStrokePad = st.strokeEnabled && st.strokeWidth > 0 ? st.strokeWidth * 2 : 0;
+    const textStrokePad = totalStrokeW * 2;
 
     const drawTextSil = (target: CanvasRenderingContext2D, strokeW: number) => {
       target.font = fontSpec;
@@ -1294,19 +1448,110 @@ function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer 
     );
   }
 
-  // Outer stroke first (so fill stays crisp inside)
-  if (st.strokeEnabled && st.strokeWidth > 0) {
-    const parsedStroke = parseColor(st.strokeColor || '#000000');
-    const strokeOpacity =
-      st.strokeOpacity !== undefined ? clamp(st.strokeOpacity, 0, 1) : clamp(parsedStroke.a, 0, 1);
-    if (strokeOpacity > 0) {
-      ctx.strokeStyle = rgbaToCss({
-        r: parsedStroke.r,
-        g: parsedStroke.g,
-        b: parsedStroke.b,
-        a: strokeOpacity,
-      });
-      ctx.lineWidth = st.strokeWidth * 2;
+  // Outer-only stacked strokes (drawn outermost -> innermost so inner layers sit cleanly on top,
+  // knocking out any inner region that would bleed through a semi-transparent fill or inner stroke)
+  if (activeStrokes.length > 0) {
+    const isFillOpaque = textFillGrad
+      ? isGradientFullyOpaque(textFillGrad, st.fillGradient ? textOpacity : 1)
+      : textOpacity >= 0.999;
+
+    const cumRadii: number[] = [0];
+    for (let i = 0; i < activeStrokes.length; i++) {
+      cumRadii.push(cumRadii[i] + activeStrokes[i].width);
+    }
+
+    const contentW = Math.max(layer.width, maxLineW);
+    const contentH = Math.max(layer.height, totalH + Math.abs(textYOffset) * 2 + st.fontSize);
+    const strokeMargin = Math.ceil(totalStrokeW + st.fontSize * 0.5 + 32);
+    const offW = Math.min(8192, Math.max(1, Math.ceil(contentW + strokeMargin * 2)));
+    const offH = Math.min(8192, Math.max(1, Math.ceil(contentH + strokeMargin * 2)));
+
+    for (let i = activeStrokes.length - 1; i >= 0; i--) {
+      const stroke = activeStrokes[i];
+      const outerRadius = cumRadii[i + 1];
+
+      // Find the outermost inner layer that is not fully opaque:
+      // -1 means none (all inner layers are 100% opaque -> no knockout needed)
+      //  0 means only fill is non-opaque -> knock out glyph interior (fillText)
+      // >0 means stroke j is non-opaque -> knock out up to cumRadii[j + 1]
+      let knockoutRadius = -1;
+      for (let j = i - 1; j >= 0; j--) {
+        if (!activeStrokes[j].isOpaque) {
+          knockoutRadius = cumRadii[j + 1];
+          break;
+        }
+      }
+      if (knockoutRadius < 0 && !isFillOpaque) {
+        knockoutRadius = 0;
+      }
+
+      const useOffscreen = typeof document !== 'undefined' && (knockoutRadius >= 0 || !stroke.isOpaque);
+      const parsedStroke = parseColor(stroke.color || '#000000');
+
+      const buildStrokePaint = (target: CanvasRenderingContext2D, alphaMult: number) => {
+        if (stroke.gradient?.enabled) {
+          const gw = Math.max(1, maxLineW) + outerRadius * 2;
+          const gh = Math.max(1, totalH) + outerRadius * 2;
+          return buildCanvasGradient(
+            target,
+            stroke.gradient,
+            { x: -gw / 2, y: -gh / 2 + textYOffset, w: gw, h: gh },
+            alphaMult
+          );
+        }
+        return rgbaToCss({
+          r: parsedStroke.r,
+          g: parsedStroke.g,
+          b: parsedStroke.b,
+          a: alphaMult,
+        });
+      };
+
+      if (useOffscreen) {
+        textStrokeCanvas = ensureShadowCanvas(textStrokeCanvas, offW, offH);
+        const sctx = textStrokeCanvas.getContext('2d');
+        if (sctx) {
+          sctx.clearRect(0, 0, offW, offH);
+          sctx.save();
+          sctx.translate(offW / 2, offH / 2);
+          sctx.font = fontSpec;
+          sctx.textBaseline = 'middle';
+          sctx.strokeStyle = buildStrokePaint(sctx, 1);
+          sctx.lineWidth = outerRadius * 2;
+          sctx.lineJoin = 'round';
+          sctx.miterLimit = 2;
+          lines.forEach((line, idx) => {
+            const y = -totalH / 2 + lineH * idx + lineH / 2 + textYOffset;
+            drawAlignedLine(sctx, line, y, 'stroke');
+          });
+
+          if (knockoutRadius >= 0) {
+            sctx.globalCompositeOperation = 'destination-out';
+            sctx.fillStyle = '#000000';
+            sctx.strokeStyle = '#000000';
+            sctx.lineJoin = 'round';
+            sctx.miterLimit = 2;
+            lines.forEach((line, idx) => {
+              const y = -totalH / 2 + lineH * idx + lineH / 2 + textYOffset;
+              if (knockoutRadius > 0) {
+                sctx.lineWidth = knockoutRadius * 2;
+                drawAlignedLine(sctx, line, y, 'stroke');
+              }
+              drawAlignedLine(sctx, line, y, 'fill');
+            });
+          }
+          sctx.restore();
+
+          ctx.save();
+          ctx.globalAlpha *= stroke.opacity;
+          ctx.drawImage(textStrokeCanvas, -offW / 2, -offH / 2);
+          ctx.restore();
+          continue;
+        }
+      }
+
+      ctx.strokeStyle = buildStrokePaint(ctx, stroke.opacity);
+      ctx.lineWidth = outerRadius * 2;
       ctx.lineJoin = 'round';
       ctx.miterLimit = 2;
       lines.forEach((line, idx) => {
@@ -1323,7 +1568,11 @@ function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer 
   });
 }
 
-function drawTextLayer(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { type: 'text' }) {
+function drawTextLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: CanvasLayer & { type: 'text' },
+  fastDistortLayerId?: string | null
+) {
   ctx.save();
   ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
   ctx.rotate((layer.rotation * Math.PI) / 180);
@@ -1334,7 +1583,7 @@ function drawTextLayer(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { typ
     const shadowPad = st.shadowEnabled
       ? shadow.distance + shadow.size + shadow.blur * 2 + 16
       : 0;
-    const strokePad = st.strokeEnabled ? st.strokeWidth * 2 : 0;
+    const strokePad = getTotalTextStrokeWidth(st) * 2;
     const boxPadX = st.boxEnabled ? Math.max(0, st.boxPaddingX) : 0;
     const boxPadY = st.boxEnabled ? Math.max(0, st.boxPaddingY) : 0;
     const padX = Math.ceil(Math.max(40, shadowPad + strokePad + boxPadX + st.fontSize * 0.35));
@@ -1345,26 +1594,69 @@ function drawTextLayer(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { typ
     const actualPadX = (offW - layer.width) / 2;
     const actualPadY = (offH - layer.height) / 2;
 
-    if (!textWarpCanvas) textWarpCanvas = document.createElement('canvas');
-    if (textWarpCanvas.width !== offW) textWarpCanvas.width = offW;
-    if (textWarpCanvas.height !== offH) textWarpCanvas.height = offH;
-    const octx = textWarpCanvas.getContext('2d');
+    const srcKey = `${isFontLoaded(st.fontFamily) ? 1 : 0}|${offW}x${offH}|${layer.width.toFixed(1)}x${layer.height.toFixed(1)}|${layer.props.text}|${JSON.stringify(st)}`;
 
-    if (octx) {
-      octx.clearRect(0, 0, offW, offH);
-      octx.save();
-      octx.translate(offW / 2, offH / 2);
-      drawTextLayerContent(octx, layer);
-      octx.restore();
+    let srcEntry = textSrcCache.get(layer.id);
+    if (!srcEntry || srcEntry.key !== srcKey) {
+      const srcCanvas = srcEntry?.canvas ?? document.createElement('canvas');
+      if (srcCanvas.width !== offW) srcCanvas.width = offW;
+      if (srcCanvas.height !== offH) srcCanvas.height = offH;
+      const octx = srcCanvas.getContext('2d');
+      if (octx) {
+        octx.clearRect(0, 0, offW, offH);
+        octx.save();
+        octx.translate(offW / 2, offH / 2);
+        drawTextLayerContent(octx, layer);
+        octx.restore();
+        srcEntry = { key: srcKey, canvas: srcCanvas, padX: actualPadX, padY: actualPadY };
+        setBoundedCache(textSrcCache, layer.id, srcEntry);
+      }
+    }
 
-      const corners = getTextDistortedCornersLocal(layer.width, layer.height, layer.props.distort);
-      const ok = drawPerspectiveWarpedCanvas(
-        ctx,
-        textWarpCanvas,
-        { x: actualPadX, y: actualPadY, w: layer.width, h: layer.height },
-        [corners.nw, corners.ne, corners.se, corners.sw],
-        18
-      );
+    if (srcEntry) {
+      const isFast = fastDistortLayerId === layer.id;
+      const gridSize = isFast ? 8 : 18;
+      const d = layer.props.distort!;
+      const warpKey = `${srcKey}|${d.nw.x.toFixed(4)},${d.nw.y.toFixed(4)},${d.ne.x.toFixed(4)},${d.ne.y.toFixed(4)},${d.se.x.toFixed(4)},${d.se.y.toFixed(4)},${d.sw.x.toFixed(4)},${d.sw.y.toFixed(4)}|g${gridSize}`;
+
+      const cachedWarp = textWarpResultCache.get(layer.id);
+      if (cachedWarp && cachedWarp.key === warpKey) {
+        ctx.drawImage(cachedWarp.canvas, cachedWarp.offsetX, cachedWarp.offsetY);
+        ctx.restore();
+        return;
+      }
+
+      const corners = getTextDistortedCornersLocal(layer.width, layer.height, d);
+      const dstQuad: [Point, Point, Point, Point] = [corners.nw, corners.ne, corners.se, corners.sw];
+      const srcRect = { x: srcEntry.padX, y: srcEntry.padY, w: layer.width, h: layer.height };
+      const bounds = computePerspectiveWarpBounds(srcEntry.canvas.width, srcEntry.canvas.height, srcRect, dstQuad);
+
+      if (bounds && bounds.width <= 4096 && bounds.height <= 4096) {
+        const warpCanvas = cachedWarp?.canvas ?? document.createElement('canvas');
+        if (warpCanvas.width !== bounds.width) warpCanvas.width = bounds.width;
+        if (warpCanvas.height !== bounds.height) warpCanvas.height = bounds.height;
+        const wctx = warpCanvas.getContext('2d');
+        if (wctx) {
+          wctx.clearRect(0, 0, bounds.width, bounds.height);
+          wctx.save();
+          wctx.translate(-bounds.minX, -bounds.minY);
+          const ok = drawPerspectiveWarpedCanvas(wctx, srcEntry.canvas, srcRect, dstQuad, gridSize);
+          wctx.restore();
+          if (ok) {
+            setBoundedCache(textWarpResultCache, layer.id, {
+              key: warpKey,
+              canvas: warpCanvas,
+              offsetX: bounds.minX,
+              offsetY: bounds.minY,
+            });
+            ctx.drawImage(warpCanvas, bounds.minX, bounds.minY);
+            ctx.restore();
+            return;
+          }
+        }
+      }
+
+      const ok = drawPerspectiveWarpedCanvas(ctx, srcEntry.canvas, srcRect, dstQuad, gridSize);
       if (ok) {
         ctx.restore();
         return;
@@ -1443,7 +1735,7 @@ function drawClipartLayer(
 export function renderDocumentToCanvas(
   ctx: CanvasRenderingContext2D,
   doc: BannerDocument,
-  options?: { includeChecker?: boolean; onAssetLoad?: () => void }
+  options?: { includeChecker?: boolean; onAssetLoad?: () => void; fastDistortLayerId?: string | null }
 ) {
   drawBackground(ctx, doc, options?.includeChecker ?? false, options?.onAssetLoad);
 
@@ -1455,7 +1747,7 @@ export function renderDocumentToCanvas(
 
     if (layer.type === 'image') drawImageLayer(ctx, layer, options?.onAssetLoad);
     else if (layer.type === 'shape') drawShapeLayer(ctx, layer, options?.onAssetLoad);
-    else if (layer.type === 'text') drawTextLayer(ctx, layer);
+    else if (layer.type === 'text') drawTextLayer(ctx, layer, options?.fastDistortLayerId);
     else if (layer.type === 'clipart') drawClipartLayer(ctx, layer, options?.onAssetLoad);
 
     ctx.restore();

@@ -83,7 +83,7 @@
 * KyoboHandwriting2024psw.ttf: 교보2024 박서우
 * KyoboHandwriting2025lyb.ttf: 교보2025 이유빈
 
-# 캘리폰트
+# 캘리글꼴
 * Griun_PolSensibility-Rg.ttf: 그리운 경찰감성체
 * Shilla_Culture(M).ttf: 신라 문화체M
 * Shilla_Culture(B).ttf: 신라 문화체B

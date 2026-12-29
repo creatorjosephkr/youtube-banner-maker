@@ -191,7 +191,7 @@ export const GOOGLE_KOREAN_FONTS: { family: string; label: string; category: str
   { family: 'Nanum Brush Script', label: 'Nanum Brush Script (나눔붓)', category: '손글씨' },
   { family: 'Gaegu', label: 'Gaegu (개구)', category: '손글씨' },
   { family: 'Poor Story', label: 'Poor Story (서툰이야기)', category: '손글씨' },
-  { family: 'Cute Font', label: 'Cute Font (귀여운폰트)', category: '손글씨' },
+  { family: 'Cute Font', label: 'Cute Font (귀여운글꼴)', category: '손글씨' },
   { family: 'Dongle', label: 'Dongle (동글)', category: '디스플레이' },
   { family: 'Gamja Flower', label: 'Gamja Flower (감자꽃)', category: '손글씨' },
   { family: 'Single Day', label: 'Single Day (싱글데이)', category: '손글씨' },

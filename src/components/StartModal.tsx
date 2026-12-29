@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock, FilePlus2, FolderCog, FolderOpen, LayoutTemplate, Plus, Power, X, ZoomIn } from 'lucide-react';
+import { ArrowLeft, BookmarkPlus, ChevronLeft, ChevronRight, Clock, FilePlus2, FolderCog, FolderOpen, LayoutTemplate, Plus, Power, Trash2, X, ZoomIn } from 'lucide-react';
 import { createBlankBanner, STARTER_TEMPLATES, type StarterTemplate } from '../data/starterTemplates';
 import { renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureDocumentFontsLoaded } from '../utils/fontLoader';
 import type { BannerDocument, RecentProjectEntry } from '../types/editor';
 import { getTemplateCategoryLabel, getTemplateDescLabel, getTemplateNameLabel, useI18n } from '../i18n';
-import { isTauri, loadProjectFile } from '../services/tauriBridge';
+import { isTauri, loadCustomTemplate, loadProjectFile, type CustomTemplateItem } from '../services/tauriBridge';
 import { ProjectManagerModal } from './ProjectManagerModal';
 import appIcon from '../assets/app-icon.png';
 
@@ -27,17 +27,20 @@ function formatSavedDate(iso: string, lang: 'ko' | 'en'): string {
   }
 }
 
-export type StartModalStep = 'hub' | 'templates' | 'open';
+export type StartModalStep = 'hub' | 'templates' | 'open' | 'my-templates';
 
 interface StartModalProps {
   initialStep: StartModalStep;
   recentProjects: RecentProjectEntry[];
+  customTemplates?: CustomTemplateItem[];
   defaultCanvasColor?: string;
   onCreateDoc: (doc: BannerDocument) => void;
   onOpenFile: () => void;
   onOpenRecent: (path: string) => void;
   onRenameRecent: (path: string, newName: string) => Promise<void>;
   onDeleteRecent: (paths: string[]) => Promise<void>;
+  onDeleteCustomTemplate?: (id: string) => Promise<void>;
+  onOpenSaveTemplate?: () => void;
   onClose: () => void;
   onQuit?: () => void;
 }
@@ -99,12 +102,15 @@ function renderSingleTemplatePreview(id: string, onAssetLoad?: () => void): stri
 export const StartModal: React.FC<StartModalProps> = ({
   initialStep,
   recentProjects,
+  customTemplates = [],
   defaultCanvasColor = '#FFFFFF',
   onCreateDoc,
   onOpenFile,
   onOpenRecent,
   onRenameRecent,
   onDeleteRecent,
+  onDeleteCustomTemplate,
+  onOpenSaveTemplate,
   onClose,
   onQuit,
 }) => {
@@ -116,7 +122,11 @@ export const StartModal: React.FC<StartModalProps> = ({
   const [sideRecentPreviewUrl, setSideRecentPreviewUrl] = useState<string | null>(null);
   const [zoomedRecent, setZoomedRecent] = useState<RecentProjectEntry | null>(null);
   const [zoomRecentPreviewUrl, setZoomRecentPreviewUrl] = useState<string | null>(null);
-  const [selectedTplId, setSelectedTplId] = useState<string>(STARTER_TEMPLATES[0].id);
+  const [selectedTplId, setSelectedTplId] = useState<string>(() =>
+    initialStep === 'my-templates' && customTemplates.length > 0
+      ? customTemplates[0].id
+      : STARTER_TEMPLATES[0].id
+  );
   const [previewedTplId, setPreviewedTplId] = useState<string | null>(null);
   const [tplPreviewSnapshot, setTplPreviewSnapshot] = useState<StarterTemplate | null>(null);
   const [sideTplPreviewUrl, setSideTplPreviewUrl] = useState<string | null>(null);
@@ -137,18 +147,72 @@ export const StartModal: React.FC<StartModalProps> = ({
   const rafRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
 
-  const categories = useMemo(
-    () => ['전체', ...Array.from(new Set(STARTER_TEMPLATES.map((t) => t.category)))],
-    []
-  );
-  const filteredTemplates = useMemo(
-    () => (tplCategory === '전체' ? STARTER_TEMPLATES : STARTER_TEMPLATES.filter((t) => t.category === tplCategory)),
-    [tplCategory]
+  const customTemplateMap = useMemo(
+    () => new Map<string, CustomTemplateItem>(customTemplates.map((ct) => [ct.id, ct])),
+    [customTemplates]
   );
 
-  const selectedTpl = templateById.get(selectedTplId) ?? STARTER_TEMPLATES[0];
-  const previewedTpl = previewedTplId ? templateById.get(previewedTplId) ?? null : null;
-  const zoomedTpl = zoomedTplId ? templateById.get(zoomedTplId) ?? null : null;
+  const customStarterTemplates = useMemo<StarterTemplate[]>(
+    () =>
+      customTemplates.map((ct) => ({
+        id: ct.id,
+        name: ct.name,
+        category: '내 템플릿',
+        description: lang === 'ko' ? '사용자가 저장한 내 템플릿' : 'Custom template saved by you',
+        create: () => createBlankBanner(ct.name, defaultCanvasColor),
+      })),
+    [customTemplates, lang, defaultCanvasColor]
+  );
+
+  const allTemplates = useMemo(
+    () => [...customStarterTemplates, ...STARTER_TEMPLATES],
+    [customStarterTemplates]
+  );
+
+  const allTemplateById = useMemo(
+    () => new Map<string, StarterTemplate>(allTemplates.map((t) => [t.id, t])),
+    [allTemplates]
+  );
+
+  const isTemplateStep = step === 'templates' || step === 'my-templates';
+
+  const categories = useMemo(
+    () => ['전체', '내 템플릿', ...Array.from(new Set(STARTER_TEMPLATES.map((t) => t.category)))],
+    []
+  );
+  const filteredTemplates = useMemo(() => {
+    if (step === 'my-templates') return customStarterTemplates;
+    return tplCategory === '전체' ? allTemplates : allTemplates.filter((t) => t.category === tplCategory);
+  }, [step, tplCategory, allTemplates, customStarterTemplates]);
+
+  const selectedTpl =
+    step === 'my-templates'
+      ? customStarterTemplates.find((t) => t.id === selectedTplId) ?? customStarterTemplates[0] ?? null
+      : allTemplateById.get(selectedTplId) ?? allTemplates[0] ?? STARTER_TEMPLATES[0];
+  const previewedTpl = previewedTplId ? allTemplateById.get(previewedTplId) ?? null : null;
+  const zoomedTpl = zoomedTplId ? allTemplateById.get(zoomedTplId) ?? null : null;
+
+  const handleUseTemplate = useCallback(
+    async (tpl: StarterTemplate) => {
+      if (customTemplateMap.has(tpl.id)) {
+        try {
+          const json = await loadCustomTemplate(tpl.id);
+          const parsed = JSON.parse(json) as BannerDocument;
+          onCreateDoc({
+            ...parsed,
+            updatedAt: new Date().toISOString(),
+          });
+          onClose();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      onCreateDoc(tpl.create());
+      onClose();
+    },
+    [customTemplateMap, onCreateDoc, onClose]
+  );
   const zoomedIndex = useMemo(
     () => (zoomedTplId ? filteredTemplates.findIndex((t) => t.id === zoomedTplId) : -1),
     [filteredTemplates, zoomedTplId]
@@ -257,7 +321,7 @@ export const StartModal: React.FC<StartModalProps> = ({
   const isRecentStep = step === 'hub' || step === 'open';
   const recentPreviewOpen = isRecentStep && Boolean(selectedRecent);
   const shownRecentPreview = selectedRecent ?? recentPreviewSnapshot;
-  const tplPreviewOpen = step === 'templates' && Boolean(previewedTpl);
+  const tplPreviewOpen = isTemplateStep && Boolean(previewedTpl);
   const shownTplPreview = previewedTpl ?? tplPreviewSnapshot;
   const sidePreviewOpen = recentPreviewOpen || tplPreviewOpen;
 
@@ -313,22 +377,19 @@ export const StartModal: React.FC<StartModalProps> = ({
 
   // Render crisp preview for template side panel
   useEffect(() => {
-    if (step !== 'templates' || !previewedTplId) {
+    if (!isTemplateStep || !previewedTplId) {
       setSideTplPreviewUrl(null);
       return;
     }
-    const doc = getPreviewDoc(previewedTplId);
-    if (!doc) return;
 
     let cancelled = false;
-    const canvas = document.createElement('canvas');
-    canvas.width = SIDE_PREVIEW_W;
-    canvas.height = SIDE_PREVIEW_H;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const renderSide = () => {
+    const renderDocToSide = (doc: BannerDocument) => {
       if (cancelled) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = SIDE_PREVIEW_W;
+      canvas.height = SIDE_PREVIEW_H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, SIDE_PREVIEW_W, SIDE_PREVIEW_H);
       ctx.imageSmoothingEnabled = true;
@@ -337,21 +398,42 @@ export const StartModal: React.FC<StartModalProps> = ({
       renderDocumentToCanvas(ctx, doc, {
         includeChecker: false,
         onAssetLoad: () => {
-          if (!cancelled) renderSide();
+          if (!cancelled) renderDocToSide(doc);
         },
       });
       setSideTplPreviewUrl(canvas.toDataURL('image/png'));
     };
 
-    renderSide();
+    const customItem = customTemplateMap.get(previewedTplId);
+    if (customItem) {
+      setSideTplPreviewUrl(customItem.thumbnailDataUrl || null);
+      loadCustomTemplate(previewedTplId)
+        .then((json) => {
+          if (cancelled) return;
+          const parsed = JSON.parse(json) as BannerDocument;
+          renderDocToSide(parsed);
+          ensureDocumentFontsLoaded(parsed).then((newlyLoaded) => {
+            if (!cancelled && newlyLoaded) renderDocToSide(parsed);
+          });
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const doc = getPreviewDoc(previewedTplId);
+    if (!doc) return;
+
+    renderDocToSide(doc);
     ensureDocumentFontsLoaded(doc).then((newlyLoaded) => {
-      if (!cancelled && newlyLoaded) renderSide();
+      if (!cancelled && newlyLoaded) renderDocToSide(doc);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [step, previewedTplId]);
+  }, [isTemplateStep, previewedTplId, customTemplateMap]);
 
   // Render high-resolution preview when zoomed modal is open
   useEffect(() => {
@@ -359,10 +441,50 @@ export const StartModal: React.FC<StartModalProps> = ({
       setZoomPreviewUrl(null);
       return;
     }
+
+    let cancelled = false;
+    const renderDocToZoom = (doc: BannerDocument) => {
+      if (cancelled) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = ZOOM_W;
+      canvas.height = ZOOM_H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ZOOM_W, ZOOM_H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.scale(ZOOM_W / doc.width, ZOOM_H / doc.height);
+      renderDocumentToCanvas(ctx, doc, {
+        includeChecker: false,
+        onAssetLoad: () => {
+          if (!cancelled) renderDocToZoom(doc);
+        },
+      });
+      setZoomPreviewUrl(canvas.toDataURL('image/png'));
+    };
+
+    const customItem = customTemplateMap.get(zoomedTplId);
+    if (customItem) {
+      setZoomPreviewUrl(customItem.thumbnailDataUrl || null);
+      loadCustomTemplate(zoomedTplId)
+        .then((json) => {
+          if (cancelled) return;
+          const parsed = JSON.parse(json) as BannerDocument;
+          renderDocToZoom(parsed);
+          ensureDocumentFontsLoaded(parsed).then((newlyLoaded) => {
+            if (!cancelled && newlyLoaded) renderDocToZoom(parsed);
+          });
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const doc = getPreviewDoc(zoomedTplId);
     if (!doc) return;
 
-    let cancelled = false;
     const canvas = document.createElement('canvas');
     canvas.width = ZOOM_W;
     canvas.height = ZOOM_H;
@@ -526,7 +648,7 @@ export const StartModal: React.FC<StartModalProps> = ({
       className="modal-backdrop"
       onClick={() => {
         if (isRecentStep) setSelectedRecentPath(null);
-        else if (step === 'templates') setPreviewedTplId(null);
+        else if (isTemplateStep) setPreviewedTplId(null);
       }}
     >
       <div
@@ -680,7 +802,7 @@ export const StartModal: React.FC<StartModalProps> = ({
             </div>
           )}
 
-          {step === 'templates' && shownTplPreview && (
+          {isTemplateStep && shownTplPreview && (
             <div
               className="modal-card"
               style={{
@@ -823,7 +945,7 @@ export const StartModal: React.FC<StartModalProps> = ({
           onClick={(e) => {
             e.stopPropagation();
             if (isRecentStep) setSelectedRecentPath(null);
-            else if (step === 'templates') setPreviewedTplId(null);
+            else if (isTemplateStep) setPreviewedTplId(null);
           }}
         >
         <div className="modal-header">
@@ -840,7 +962,9 @@ export const StartModal: React.FC<StartModalProps> = ({
                 ? tr('아트마루 — 시작하기', 'ArtMaru — Get Started')
                 : step === 'open'
                   ? tr('프로젝트 열기', 'Open Project')
-                  : tr('템플릿으로 시작하기', 'Start from Template')}
+                  : step === 'my-templates'
+                    ? tr('내 템플릿', 'My Templates')
+                    : tr('템플릿으로 시작하기', 'Start from Template')}
             </span>
           </div>
           <button type="button" className="btn btn-icon btn-sm" onClick={onClose} title={tr('닫기', 'Close')}>
@@ -1022,65 +1146,116 @@ export const StartModal: React.FC<StartModalProps> = ({
           </div>
         )}
 
-        {/* Step 2: Real-preview Template Picker */}
-        {step === 'templates' && (
+        {/* Step 2: Real-preview Template Picker / My Templates */}
+        {isTemplateStep && (
           <div
             ref={templatesBodyRef}
             className="modal-body"
             style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
             onClick={() => setPreviewedTplId(null)}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setPreviewedTplId(null);
-                  setStep('hub');
-                }}
-              >
-                <ArrowLeft size={13} /> {tr('뒤로', 'Back')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ borderColor: 'var(--accent)', color: 'var(--accent-text)', fontWeight: 600 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCreateDoc(createBlankBanner(undefined, defaultCanvasColor));
-                  onClose();
-                }}
-              >
-                <Plus size={13} /> {tr('처음부터 직접 만들기', 'Start from Scratch')}
-              </button>
-            </div>
+            {step === 'templates' ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPreviewedTplId(null);
+                    setStep('hub');
+                  }}
+                >
+                  <ArrowLeft size={13} /> {tr('뒤로', 'Back')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ borderColor: 'var(--accent)', color: 'var(--accent-text)', fontWeight: 600 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCreateDoc(createBlankBanner(undefined, defaultCanvasColor));
+                    onClose();
+                  }}
+                >
+                  <Plus size={13} /> {tr('처음부터 직접 만들기', 'Start from Scratch')}
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                  {tr(
+                    '저장해 둔 내 템플릿을 선택해 바로 편집하거나 현재 작업 내용을 새 템플릿으로 추가할 수 있습니다.',
+                    'Select a saved template to start editing, or add your current canvas as a new template.'
+                  )}
+                </span>
+                {onOpenSaveTemplate && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ flexShrink: 0 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenSaveTemplate();
+                    }}
+                  >
+                    <BookmarkPlus size={13} />
+                    <span>{tr('현재 배너를 내 템플릿에 추가', 'Save Current Banner')}</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="panel-card-title">
-              <span>{tr(`분야별 오리지널 레이아웃 예시 (${filteredTemplates.length} / ${STARTER_TEMPLATES.length}종) — 선택 후 편집`, `Layout Templates (${filteredTemplates.length} / ${STARTER_TEMPLATES.length}) — Select to edit`)}</span>
+              <span>
+                {step === 'my-templates'
+                  ? tr(`내 템플릿 목록 (${filteredTemplates.length}개) — 선택 후 편집`, `My Templates (${filteredTemplates.length}) — Select to edit`)
+                  : tr(`분야별 오리지널 레이아웃 예시 (${filteredTemplates.length} / ${allTemplates.length}종) — 선택 후 편집`, `Layout Templates (${filteredTemplates.length} / ${allTemplates.length}) — Select to edit`)}
+              </span>
               <span style={{ fontWeight: 500 }}>2560 × 1440 px</span>
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`btn btn-sm ${tplCategory === cat ? 'btn-active' : ''}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setTplCategory(cat);
-                  }}
-                >
-                  {getTemplateCategoryLabel(cat, lang)}
-                </button>
-              ))}
-            </div>
+            {step === 'templates' && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`btn btn-sm ${tplCategory === cat ? 'btn-active' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTplCategory(cat);
+                    }}
+                  >
+                    {getTemplateCategoryLabel(cat, lang)}
+                    {cat === '내 템플릿' && customTemplates.length > 0 ? ` (${customTemplates.length})` : ''}
+                  </button>
+                ))}
+              </div>
+            )}
 
+            {filteredTemplates.length === 0 ? (
+              <div
+                style={{
+                  border: '1px dashed var(--border-strong)',
+                  borderRadius: 10,
+                  padding: '44px 24px',
+                  textAlign: 'center',
+                  color: 'var(--text-muted)',
+                  fontSize: 13.5,
+                  lineHeight: 1.6,
+                }}
+              >
+                {tr(
+                  '저장된 내 템플릿이 아직 없습니다. 상단 툴바의 [내 템플릿] 버튼을 눌러 편집 중인 배너를 템플릿으로 추가해 보세요.',
+                  'No custom templates yet. Click [My Template] in the top toolbar to save your current banner as a template.'
+                )}
+              </div>
+            ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
               {filteredTemplates.map((tpl) => {
                 const active = tpl.id === selectedTplId;
-                const previewSrc = templatePreviews[tpl.id];
+                const customItem = customTemplateMap.get(tpl.id);
+                const previewSrc = customItem?.thumbnailDataUrl || templatePreviews[tpl.id];
                 return (
                   <div
                     key={tpl.id}
@@ -1100,8 +1275,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                       }
                     }}
                     onDoubleClick={() => {
-                      onCreateDoc(tpl.create());
-                      onClose();
+                      void handleUseTemplate(tpl);
                     }}
                     style={{
                       border: active ? '2px solid var(--accent)' : '1px solid var(--border)',
@@ -1133,6 +1307,38 @@ export const StartModal: React.FC<StartModalProps> = ({
                           decoding="async"
                           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                         />
+                      )}
+                      {customItem && onDeleteCustomTemplate && (
+                        <button
+                          type="button"
+                          title={tr('내 템플릿 삭제', 'Delete template')}
+                          aria-label={tr('내 템플릿 삭제', 'Delete template')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (previewedTplId === tpl.id) setPreviewedTplId(null);
+                            if (zoomedTplId === tpl.id) setZoomedTplId(null);
+                            void onDeleteCustomTemplate(tpl.id);
+                          }}
+                          style={{
+                            position: 'absolute',
+                            right: 6,
+                            top: 6,
+                            width: 24,
+                            height: 24,
+                            borderRadius: 6,
+                            border: '1px solid rgba(255,255,255,0.25)',
+                            background: 'rgba(15, 18, 26, 0.78)',
+                            color: '#f87171',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
+                            backdropFilter: 'blur(4px)',
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
                       )}
                       <button
                         type="button"
@@ -1174,6 +1380,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                 );
               })}
             </div>
+            )}
           </div>
         )}
 
@@ -1183,7 +1390,9 @@ export const StartModal: React.FC<StartModalProps> = ({
               ? selectedRecent
                 ? `${tr('선택됨', 'Selected')}: ${selectedRecent.name}`
                 : tr('프로젝트 파일 형식: .artmaru', 'Project file format: .artmaru')
-              : `${tr('선택됨', 'Selected')}: ${getTemplateNameLabel(selectedTpl.id, selectedTpl.name, lang)} — ${getTemplateDescLabel(selectedTpl.id, selectedTpl.description, lang)}`}
+              : selectedTpl
+                ? `${tr('선택됨', 'Selected')}: ${getTemplateNameLabel(selectedTpl.id, selectedTpl.name, lang)} — ${getTemplateDescLabel(selectedTpl.id, selectedTpl.description, lang)}`
+                : tr('저장된 내 템플릿이 없습니다.', 'No saved custom templates.')}
           </span>
           <div style={{ display: 'flex', gap: 8 }} onClick={(e) => e.stopPropagation()}>
             {step === 'open' && (
@@ -1234,16 +1443,19 @@ export const StartModal: React.FC<StartModalProps> = ({
                 <span>{tr('종료', 'Quit')}</span>
               </button>
             )}
-            {step === 'templates' && (
+            {isTemplateStep && (
               <button
                 type="button"
                 className="btn btn-primary"
+                disabled={filteredTemplates.length === 0 || !selectedTpl}
                 onClick={() => {
-                  onCreateDoc(selectedTpl.create());
-                  onClose();
+                  if (!selectedTpl) return;
+                  void handleUseTemplate(selectedTpl);
                 }}
               >
-                {tr('선택한 예시로 편집 시작', 'Use Selected Template')}
+                {step === 'my-templates'
+                  ? tr('선택한 템플릿으로 편집 시작', 'Use Selected Template')
+                  : tr('선택한 예시로 편집 시작', 'Use Selected Template')}
               </button>
             )}
           </div>
@@ -1494,9 +1706,8 @@ export const StartModal: React.FC<StartModalProps> = ({
                   type="button"
                   className="btn btn-primary"
                   onClick={() => {
-                    onCreateDoc(zoomedTpl.create());
                     setZoomedTplId(null);
-                    onClose();
+                    void handleUseTemplate(zoomedTpl);
                   }}
                 >
                   {tr('이 템플릿으로 편집 시작', 'Use This Template')}

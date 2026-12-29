@@ -8,6 +8,7 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
+  BookmarkPlus,
   Download,
   Eye,
   EyeOff,
@@ -49,6 +50,7 @@ interface TopToolbarProps {
   onOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onSaveAsTemplate: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onZoomIn: () => void;
@@ -80,6 +82,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onOpen,
   onSave,
   onSaveAs,
+  onSaveAsTemplate,
   onUndo,
   onRedo,
   onZoomIn,
@@ -128,6 +131,15 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button type="button" className="btn btn-sm" onClick={onSaveAs} title={tr('다른 이름으로 저장', 'Save As')}>
           {tr('다른 이름', 'Save As')}
         </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={onSaveAsTemplate}
+          title={tr('현재 편집 내용을 내 템플릿으로 저장', 'Save current banner to My Templates')}
+        >
+          <BookmarkPlus size={13} />
+          <span>{tr('내 템플릿으로 저장', 'Save as Template')}</span>
+        </button>
       </div>
 
       {/* Center: Undo/Redo, Safe Zone, Zoom */}
@@ -135,7 +147,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           className="btn btn-icon btn-sm"
-          style={{ width: 28, padding: 0 }}
           onClick={onUndo}
           disabled={!canUndo}
           title={tr('실행 취소 (Cmd/Ctrl+Z)', 'Undo (Cmd/Ctrl+Z)')}
@@ -146,7 +157,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           className="btn btn-icon btn-sm"
-          style={{ width: 28, padding: 0 }}
           onClick={onRedo}
           disabled={!canRedo}
           title={tr('다시 실행 (Cmd/Ctrl+Shift+Z)', 'Redo (Cmd/Ctrl+Shift+Z)')}
@@ -267,7 +277,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <div className="toolbar-divider" />
 
         {/* Object Alignment Controls (left of Zoom controls) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {(
             [
               {
@@ -340,7 +350,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               key={id}
               type="button"
               className="btn btn-icon btn-sm"
-              style={{ width: 26, padding: 0 }}
               disabled={selectedCount === 0}
               onClick={() => onAlignObjects(id)}
               title={title}
@@ -353,22 +362,32 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
         <div className="toolbar-divider" />
 
-        <button type="button" className="btn btn-sm" onClick={onZoomOut} title={tr('축소 (-)', 'Zoom Out (-)')}>
-          <ZoomOut size={13} />
-          <span>{tr('축소', 'Out')}</span>
+        <button
+          type="button"
+          className="btn btn-icon btn-sm"
+          onClick={onZoomOut}
+          title={tr('축소 (-)', 'Zoom Out (-)')}
+          aria-label={tr('축소', 'Zoom Out')}
+        >
+          <ZoomOut size={14} />
         </button>
         <button
           type="button"
           className="btn btn-sm"
-          style={{ minWidth: 50, fontFamily: 'var(--font-mono)' }}
+          style={{ minWidth: 42, fontFamily: 'var(--font-mono)' }}
           onClick={onZoom100}
           title={tr('100% 보기 (1) / Option(Alt)+휠 자유 확대·축소', 'View 100% (1) / Option(Alt)+Scroll to zoom')}
         >
           {Math.round(zoom * 100)}%
         </button>
-        <button type="button" className="btn btn-sm" onClick={onZoomIn} title={tr('확대 (+ / =)', 'Zoom In (+ / =)')}>
-          <ZoomIn size={13} />
-          <span>{tr('확대', 'In')}</span>
+        <button
+          type="button"
+          className="btn btn-icon btn-sm"
+          onClick={onZoomIn}
+          title={tr('확대 (+ / =)', 'Zoom In (+ / =)')}
+          aria-label={tr('확대', 'Zoom In')}
+        >
+          <ZoomIn size={14} />
         </button>
         <button type="button" className="btn btn-sm" onClick={onZoomFit} title={tr('화면에 맞춤 (0)', 'Fit to Screen (0)')}>
           <Maximize2 size={13} />
@@ -413,7 +432,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           className="btn btn-sm"
-          style={{ minWidth: 36, fontWeight: 700 }}
+          style={{ minWidth: 28, fontWeight: 700 }}
           onClick={toggleLang}
           title={lang === 'ko' ? 'Switch to English' : '한국어로 전환'}
         >

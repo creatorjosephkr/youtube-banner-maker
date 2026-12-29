@@ -75,9 +75,9 @@ export const QUICKSTART_STEPS: {
   {
     num: '3',
     chapterId: 'text-fonts',
-    title: { ko: '텍스트·이미지·AI 누끼로 꾸미기', en: 'Design with Text, Images & AI Cutout' },
+    title: { ko: '글자·이미지·AI 누끼로 꾸미기', en: 'Design with Text, Images & AI Cutout' },
     desc: {
-      ko: '내장 한글 폰트, 스타일 프리셋, AI 배경 제거, 도형/클립아트로 완성도 높은 배너를 꾸며보세요.',
+      ko: '내장 한글 글꼴, 스타일 프리셋, AI 배경 제거, 도형/클립아트로 완성도 높은 배너를 꾸며보세요.',
       en: 'Use bundled fonts, style presets, AI background removal, shapes, and clipart to polish your design.',
     },
   },
@@ -132,7 +132,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
           {
             title: { ko: '템플릿 불러오기', en: 'Load a Template' },
             desc: {
-              ko: '테크·게임·브이로그·푸드·뷰티 등 원하는 템플릿을 선택하면 배경과 텍스트 레이어가 바로 편집 가능한 상태로 열립니다.',
+              ko: '테크·게임·브이로그·푸드·뷰티 등 원하는 템플릿을 선택하면 배경과 글자 레이어가 바로 편집 가능한 상태로 열립니다.',
               en: 'Choose any template (Tech, Gaming, Vlog, Food, Beauty, etc.) to immediately edit its background and text layers.',
             },
           },
@@ -145,7 +145,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
           {
             label: { ko: '프로젝트 파일 (.artmaru)', en: 'Project File (.artmaru)' },
             desc: {
-              ko: '모든 레이어, 폰트 설정, 이미지, 배경을 하나의 파일로 저장해 언제든 다시 이어서 편집할 수 있습니다.',
+              ko: '모든 레이어, 글꼴 설정, 이미지, 배경을 하나의 파일로 저장해 언제든 다시 이어서 편집할 수 있습니다.',
               en: 'Stores all layers, font settings, images, and backgrounds in one file so you can resume editing anytime.',
             },
           },
@@ -243,7 +243,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
           {
             label: { ko: '단색 / 그라데이션', en: 'Solid / Gradient' },
             desc: {
-              ko: '컬러 피커와 즐겨찾기 색상으로 깔끔한 단색 또는 각도 조절이 가능한 2색 그라데이션 배경을 만듭니다.',
+              ko: '색상 선택과 즐겨찾기 색상으로 깔끔한 단색 또는 각도 조절이 가능한 2색 그라데이션 배경을 만듭니다.',
               en: 'Create crisp solid colors or customizable angle two-tone gradients using the color picker and favorite swatches.',
             },
           },
@@ -285,31 +285,31 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
     id: 'text-fonts',
     num: '04',
     icon: 'type',
-    title: { ko: '텍스트 & 폰트 디자인', en: 'Text & Font Design' },
+    title: { ko: '글자 & 글꼴 디자인', en: 'Text & Font Design' },
     shortDesc: {
-      ko: '인라인 편집, 내장 한글 폰트·Google Fonts, 스타일 프리셋',
+      ko: '인라인 편집, 내장 한글 글꼴·Google Fonts, 스타일 프리셋',
       en: 'Inline editing, bundled Korean fonts, Google Fonts & style presets',
     },
     lead: {
-      ko: '유튜브 배너의 핵심인 채널명과 문구를 돋보이게 만드는 텍스트 편집 및 폰트 기능을 안내합니다.',
+      ko: '유튜브 배너의 핵심인 채널명과 문구를 돋보이게 만드는 글자 편집 및 글꼴 기능을 안내합니다.',
       en: 'Make your channel name and tagline stand out with rich typography, bundled fonts, and one-click text presets.',
     },
     sections: [
       {
         id: 'text-add-edit',
-        title: { ko: '텍스트 추가 및 편집', en: 'Adding & Editing Text' },
+        title: { ko: '글자 추가 및 편집', en: 'Adding & Editing Text' },
         steps: [
           {
-            title: { ko: '텍스트 배치', en: 'Place Text' },
+            title: { ko: '글자 배치', en: 'Place Text' },
             desc: {
-              ko: '좌측 도구에서 텍스트(T)를 선택하고 캔버스를 클릭하거나, 우측 레이어 패널의 [글자] 버튼을 누르세요.',
+              ko: '좌측 도구에서 글자(T)를 선택하고 캔버스를 클릭하거나, 우측 레이어 패널의 [글자] 버튼을 누르세요.',
               en: 'Select the Text tool (T) and click the canvas, or click [Text] in the Layers panel.',
             },
           },
           {
             title: { ko: '캔버스에서 바로 입력', en: 'Inline Editing' },
             desc: {
-              ko: '텍스트 레이어를 더블클릭하면 캔버스 위에서 바로 문구를 수정할 수 있습니다. Cmd/Ctrl+Enter로 완료하고 Esc로 취소합니다.',
+              ko: '글자 레이어를 더블클릭하면 캔버스 위에서 바로 문구를 수정할 수 있습니다. Cmd/Ctrl+Enter로 완료하고 Esc로 취소합니다.',
               en: 'Double-click any text layer to edit directly on the canvas. Press Cmd/Ctrl+Enter to finish or Esc to cancel.',
             },
           },
@@ -317,17 +317,17 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
       },
       {
         id: 'fonts-presets',
-        title: { ko: '폰트 선택 & 스타일 프리셋', en: 'Fonts & Style Presets' },
+        title: { ko: '글꼴 선택 & 스타일 프리셋', en: 'Fonts & Style Presets' },
         bullets: [
           {
-            label: { ko: '내장 폰트 & Google Fonts', en: 'Bundled Fonts & Google Fonts' },
+            label: { ko: '내장 글꼴 & Google Fonts', en: 'Bundled Fonts & Google Fonts' },
             desc: {
-              ko: '상업적 활용도가 높은 다양한 한글 폰트가 기본 내장되어 있으며, 폰트 선택 창에서 Google Fonts를 검색해 바로 다운로드할 수 있습니다.',
+              ko: '상업적 활용도가 높은 다양한 한글 글꼴이 기본 내장되어 있으며, 글꼴 선택 창에서 Google Fonts를 검색해 바로 다운로드할 수 있습니다.',
               en: 'Dozens of curated Korean & Latin fonts are built in, and you can search and download additional Google Fonts directly in the font picker.',
             },
           },
           {
-            label: { ko: '원클릭 텍스트 프리셋', en: 'One-Click Text Presets' },
+            label: { ko: '원클릭 글자 프리셋', en: 'One-Click Text Presets' },
             desc: {
               ko: '화이트 볼드+그림자, 크림슨 배지 박스, 옐로우 외곽선, 네온 글로우, 골드 그라데이션 등 자주 쓰는 스타일을 한 번에 적용하고 나만의 프리셋으로 저장할 수 있습니다.',
               en: 'Apply ready-made styles (Bold Shadow, Crimson Badge, Yellow Outline, Neon Glow, Gold Gradient) and save your own custom presets.',

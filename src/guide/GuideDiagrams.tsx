@@ -55,7 +55,7 @@ const SAFE_ZONE_DETAILS: Record<
     enLabel: 'Desktop Link Badge Area',
     size: '우측 하단 (데스크톱)',
     color: '#10b981',
-    koDesc: 'PC 화면 우측 하단에 채널 링크 아이콘이 겹쳐 표시되므로 중요한 텍스트 배치를 피하세요.',
+    koDesc: 'PC 화면 우측 하단에 채널 링크 아이콘이 겹쳐 표시되므로 중요한 글자 배치를 피하세요.',
     enDesc: 'YouTube overlays channel links on the bottom-right on desktop; avoid placing important text here.',
   },
 };
@@ -275,7 +275,7 @@ const WORKSPACE_AREAS: Record<
   tools: {
     koTitle: '좌측 도구 모음 (Left Tool Rail)',
     enTitle: 'Left Tool Rail',
-    koDesc: '선택(V), 손(Space), 자르기, 텍스트(T), 도형·화살표, 클립아트, 붓(B), 마킹/올가미 선택, 펜 도구(P)를 빠르게 전환합니다.',
+    koDesc: '선택(V), 손(Space), 자르기, 글자(T), 도형·화살표, 클립아트, 붓(B), 마킹/올가미 선택, 펜 도구(P)를 빠르게 전환합니다.',
     enDesc: 'Switch between Select (V), Hand (Space), Crop, Text (T), Shapes/Arrows, Clipart, Brush (B), Marquee/Lasso, and Pen (P).',
   },
   canvas: {
@@ -287,7 +287,7 @@ const WORKSPACE_AREAS: Record<
   inspector: {
     koTitle: '우측 인스펙터 & 레이어 패널',
     enTitle: 'Right Inspector & Layers Panel',
-    koDesc: '선택한 레이어의 세부 속성(폰트, 그림자, 색감 보정, AI 배경 제거 등)을 편집하고 레이어 순서·잠금·투명도를 관리합니다.',
+    koDesc: '선택한 레이어의 세부 속성(글꼴, 그림자, 색감 보정, AI 배경 제거 등)을 편집하고 레이어 순서·잠금·투명도를 관리합니다.',
     enDesc: 'Edit properties of the selected layer (fonts, shadows, color adjustments, AI background removal) and manage layer order.',
   },
 };

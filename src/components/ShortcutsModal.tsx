@@ -69,7 +69,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ platformOs, onCl
         titleEn: 'Tools & Brush',
         items: [
           { keys: [['V']], ko: '선택 / 이동 도구', en: 'Select / Move tool' },
-          { keys: [['T']], ko: '텍스트 도구', en: 'Text tool' },
+          { keys: [['T']], ko: '글자 도구', en: 'Text tool' },
           { keys: [['B']], ko: '붓 그리기 도구', en: 'Brush tool' },
           { keys: [['P']], ko: '펜 도구', en: 'Pen tool' },
           { keys: [['+'], ['=']], ko: '펜 기준점 추가 도구 (펜 도구 사용 시)', en: 'Add Anchor Point (in Pen tool)' },
@@ -130,8 +130,8 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ platformOs, onCl
             ko: '스마트 스냅 일시 해제',
             en: 'Temporarily disable smart snap',
           },
-          { keys: [[mod, 'Enter']], ko: '텍스트 인라인 편집 완료', en: 'Finish inline text editing' },
-          { keys: [['Esc']], ko: '텍스트 인라인 편집 취소', en: 'Cancel inline text editing' },
+          { keys: [[mod, 'Enter']], ko: '글자 인라인 편집 완료', en: 'Finish inline text editing' },
+          { keys: [['Esc']], ko: '글자 인라인 편집 취소', en: 'Cancel inline text editing' },
         ],
       },
       {

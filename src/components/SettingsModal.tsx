@@ -154,7 +154,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
                 <div className="field-row">
-                  <span className="field-label">{tr('UI 폰트', 'UI Font')}</span>
+                  <span className="field-label">{tr('UI 글꼴', 'UI Font')}</span>
                   <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                     Noto Sans Korean ({tr('최소 11px', 'min 11px')})
                   </span>

@@ -109,7 +109,7 @@ export const FontPickerModal: React.FC<FontPickerModalProps> = ({
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div className="modal-card" style={{ width: 720, height: 600 }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <span>{tr('폰트 선택 (내장 Fonts · Google Fonts 한글)', 'Select Font (Embedded · Google Fonts)')}</span>
+          <span>{tr('글꼴 선택 (내장 Fonts · Google Fonts 한글)', 'Select Font (Embedded · Google Fonts)')}</span>
           <button type="button" className="btn btn-icon btn-sm" onClick={onClose} title={tr('닫기', 'Close')}>
             <X size={15} />
           </button>
@@ -122,7 +122,7 @@ export const FontPickerModal: React.FC<FontPickerModalProps> = ({
               className={`btn ${tab === 'embedded' ? 'btn-active' : ''}`}
               onClick={() => setTab('embedded')}
             >
-              {tr('내장 폰트', 'Embedded Fonts')} ({allEmbedded.length})
+              {tr('내장 글꼴', 'Embedded Fonts')} ({allEmbedded.length})
             </button>
             <button
               type="button"
@@ -146,7 +146,7 @@ export const FontPickerModal: React.FC<FontPickerModalProps> = ({
           <div className="grid-2">
             <input
               className="input"
-              placeholder={tr('폰트 이름 검색...', 'Search font name...')}
+              placeholder={tr('글꼴 이름 검색...', 'Search font name...')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
