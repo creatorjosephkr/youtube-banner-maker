@@ -83,7 +83,7 @@ export const ShadowEditor: React.FC<ShadowEditorProps> = ({
             <button
               type="button"
               className={`btn btn-sm ${isDirectional ? 'btn-active' : ''}`}
-              style={{ fontSize: 11, padding: '4px 6px' }}
+              style={{ fontSize: 12.5, padding: '4px 6px' }}
               onClick={() =>
                 onChange(
                   {
@@ -102,7 +102,7 @@ export const ShadowEditor: React.FC<ShadowEditorProps> = ({
             <button
               type="button"
               className={`btn btn-sm ${!isDirectional ? 'btn-active' : ''}`}
-              style={{ fontSize: 11, padding: '4px 6px' }}
+              style={{ fontSize: 12.5, padding: '4px 6px' }}
               onClick={() =>
                 onChange(
                   {
@@ -148,7 +148,7 @@ export const ShadowEditor: React.FC<ShadowEditorProps> = ({
                 value={Math.round(curOpacity * 100)}
                 min={0}
                 max={100}
-                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                 onCommit={(val) => setOpacity(val / 100, true)}
               />
             </div>
@@ -168,7 +168,7 @@ export const ShadowEditor: React.FC<ShadowEditorProps> = ({
                 value={Math.round(curSpread)}
                 min={0}
                 max={60}
-                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                 onCommit={(val) => setSpread(val, true)}
               />
             </div>
@@ -188,7 +188,7 @@ export const ShadowEditor: React.FC<ShadowEditorProps> = ({
                 value={Math.round(curBlur)}
                 min={0}
                 max={60}
-                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                 onCommit={(val) => setBlur(val, true)}
               />
             </div>
@@ -210,7 +210,7 @@ export const ShadowEditor: React.FC<ShadowEditorProps> = ({
                     value={Math.round(shadow.distance)}
                     min={0}
                     max={60}
-                    style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                    style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                     onCommit={(val) => onChange({ ...shadow, distance: Math.max(0, Math.min(60, val)) }, true)}
                   />
                 </div>
@@ -230,7 +230,7 @@ export const ShadowEditor: React.FC<ShadowEditorProps> = ({
                     value={Math.round(shadow.angle)}
                     min={0}
                     max={360}
-                    style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                    style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                     onCommit={(val) => onChange({ ...shadow, angle: ((val % 360) + 360) % 360 }, true)}
                   />
                 </div>

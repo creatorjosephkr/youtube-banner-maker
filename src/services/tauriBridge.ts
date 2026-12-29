@@ -9,6 +9,7 @@ export function isTauri(): boolean {
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   defaultProjectFolder: '',
+  defaultCanvasColor: '#FFFFFF',
   autoSaveEnabled: true,
   autoSaveIntervalSec: 60,
   favoriteColors: ['#FF0000', '#FFFFFF', '#000000', '#FFD400', '#00C8FF', '#22C55E', '#A855F7', '#FF6B35'],
@@ -353,4 +354,103 @@ export async function saveExportedImage(path: string, dataUrl: string): Promise<
 export async function revealInFolder(path: string): Promise<void> {
   if (!isTauri()) return;
   await invoke('reveal_in_folder', { path });
+}
+
+export async function openExternalLink(url: string): Promise<void> {
+  if (!isTauri()) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  await invoke('open_external_link', { url });
+}
+
+export async function openYouTubeConnectGuide(): Promise<void> {
+  if (!isTauri()) {
+    window.open('?view=youtube-guide', '_blank', 'width=1180,height=820');
+    return;
+  }
+  await invoke('open_youtube_connect_guide');
+}
+
+export interface YouTubeChannelInfo {
+  channelId: string;
+  title: string;
+  customUrl?: string | null;
+  thumbnailUrl?: string | null;
+}
+
+export interface YouTubeConnectionStatus {
+  connected: boolean;
+  clientId: string;
+  hasClientSecret: boolean;
+  channel?: YouTubeChannelInfo | null;
+}
+
+export interface YouTubeUploadResult {
+  channelId: string;
+  channelTitle: string;
+  bannerUrl: string;
+  channelUrl: string;
+  studioUrl: string;
+}
+
+export async function getYouTubeStatus(): Promise<YouTubeConnectionStatus> {
+  if (!isTauri()) {
+    return { connected: false, clientId: '', hasClientSecret: false, channel: null };
+  }
+  return await invoke<YouTubeConnectionStatus>('youtube_get_status');
+}
+
+export async function saveYouTubeOAuthConfig(
+  clientId: string,
+  clientSecret: string
+): Promise<YouTubeConnectionStatus> {
+  if (!isTauri()) {
+    return {
+      connected: false,
+      clientId: clientId.trim(),
+      hasClientSecret: Boolean(clientSecret.trim()),
+      channel: null,
+    };
+  }
+  return await invoke<YouTubeConnectionStatus>('youtube_save_oauth_config', {
+    clientId,
+    clientSecret,
+  });
+}
+
+export async function connectYouTubeAccount(
+  clientId?: string,
+  clientSecret?: string
+): Promise<YouTubeConnectionStatus> {
+  if (!isTauri()) {
+    throw new Error('웹 미리보기 모드에서는 구글 OAuth 연결을 사용할 수 없습니다. 데스크톱 앱에서 실행해 주세요.');
+  }
+  return await invoke<YouTubeConnectionStatus>('youtube_connect_account', {
+    clientId: clientId ?? null,
+    clientSecret: clientSecret ?? null,
+  });
+}
+
+export async function cancelYouTubeConnect(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke('youtube_cancel_connect');
+}
+
+export async function disconnectYouTubeAccount(
+  clearCredentials = false
+): Promise<YouTubeConnectionStatus> {
+  if (!isTauri()) {
+    return { connected: false, clientId: '', hasClientSecret: false, channel: null };
+  }
+  return await invoke<YouTubeConnectionStatus>('youtube_disconnect_account', {
+    clearCredentials,
+  });
+}
+
+export async function uploadYouTubeBanner(dataUrl: string): Promise<YouTubeUploadResult> {
+  if (!isTauri()) {
+    throw new Error('웹 미리보기 모드에서는 유튜브 배너 업로드를 사용할 수 없습니다. 데스크톱 앱에서 실행해 주세요.');
+  }
+  return await invoke<YouTubeUploadResult>('youtube_upload_banner', { dataUrl });
 }

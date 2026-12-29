@@ -42,7 +42,7 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <ImageIcon size={16} color="var(--accent)" />
             <span>{tr('샘플 배경 선택', 'Choose Sample Background')}</span>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 500 }}>
               {PREVIEW_IMAGE_KEYS.length}
             </span>
           </div>
@@ -54,7 +54,7 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
 
         <div className="modal-body" style={{ overflowY: 'auto', maxHeight: 'calc(84vh - 108px)' }}>
           {items.length === 0 ? (
-            <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 40, fontSize: 12 }}>
+            <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 40, fontSize: 13 }}>
               {tr('샘플 이미지를 불러오는 중…', 'Loading sample images…')}
             </div>
           ) : (
@@ -99,7 +99,7 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
 
         <div
           className="modal-footer"
-          style={{ justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: 'var(--text-muted)' }}
+          style={{ justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}
         >
           <span>{tr('이미지 출처: 픽사베이(Pixabay)', 'Image source: Pixabay')}</span>
           <button type="button" className="btn btn-sm" onClick={onClose}>

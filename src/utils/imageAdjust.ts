@@ -1,5 +1,6 @@
 import type { BasicAdjustments, ChannelLevels, Point } from '../types/editor';
 import { clamp } from './color';
+import { applyAdjustmentsWithWebGL } from './webglAdjust';
 
 export interface HistogramData {
   rgb: Uint32Array;
@@ -193,6 +194,79 @@ export function computeAutoLevels(hist: Uint32Array, clipPercent = 0.005): { bla
   return { black, white };
 }
 
+function applyBoxBlurRGBA(data: Uint8ClampedArray, w: number, h: number, radius: number) {
+  const r = Math.max(1, Math.min(Math.floor(radius), Math.max(w, h) - 1));
+  const temp = new Uint8ClampedArray(data.length);
+  const div = 2 * r + 1;
+
+  // Horizontal pass
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let sumA = 0;
+    for (let dx = -r; dx <= r; dx++) {
+      const sx = dx < 0 ? 0 : dx >= w ? w - 1 : dx;
+      const i = row + sx * 4;
+      sumR += data[i];
+      sumG += data[i + 1];
+      sumB += data[i + 2];
+      sumA += data[i + 3];
+    }
+    for (let x = 0; x < w; x++) {
+      const oi = row + x * 4;
+      temp[oi] = (sumR / div + 0.5) | 0;
+      temp[oi + 1] = (sumG / div + 0.5) | 0;
+      temp[oi + 2] = (sumB / div + 0.5) | 0;
+      temp[oi + 3] = (sumA / div + 0.5) | 0;
+
+      const leftX = x - r < 0 ? 0 : x - r;
+      const rightX = x + r + 1 >= w ? w - 1 : x + r + 1;
+      const li = row + leftX * 4;
+      const ri = row + rightX * 4;
+      sumR += data[ri] - data[li];
+      sumG += data[ri + 1] - data[li + 1];
+      sumB += data[ri + 2] - data[li + 2];
+      sumA += data[ri + 3] - data[li + 3];
+    }
+  }
+
+  // Vertical pass
+  const stride = w * 4;
+  for (let x = 0; x < w; x++) {
+    const col = x * 4;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let sumA = 0;
+    for (let dy = -r; dy <= r; dy++) {
+      const sy = dy < 0 ? 0 : dy >= h ? h - 1 : dy;
+      const i = sy * stride + col;
+      sumR += temp[i];
+      sumG += temp[i + 1];
+      sumB += temp[i + 2];
+      sumA += temp[i + 3];
+    }
+    for (let y = 0; y < h; y++) {
+      const oi = y * stride + col;
+      data[oi] = (sumR / div + 0.5) | 0;
+      data[oi + 1] = (sumG / div + 0.5) | 0;
+      data[oi + 2] = (sumB / div + 0.5) | 0;
+      data[oi + 3] = (sumA / div + 0.5) | 0;
+
+      const topY = y - r < 0 ? 0 : y - r;
+      const botY = y + r + 1 >= h ? h - 1 : y + r + 1;
+      const ti = topY * stride + col;
+      const bi = botY * stride + col;
+      sumR += temp[bi] - temp[ti];
+      sumG += temp[bi + 1] - temp[ti + 1];
+      sumB += temp[bi + 2] - temp[ti + 2];
+      sumA += temp[bi + 3] - temp[ti + 3];
+    }
+  }
+}
+
 export function applyAdjustmentsToCanvas(
   source: HTMLImageElement | HTMLCanvasElement,
   adj: BasicAdjustments,
@@ -208,28 +282,14 @@ export function applyAdjustmentsToCanvas(
     h = Math.max(1, Math.round(h * s));
   }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return canvas;
-
-  const filters: string[] = [];
-  if (adj.brightness !== 0) filters.push(`brightness(${clamp(1 + adj.brightness / 100, 0, 3)})`);
-  if (adj.contrast !== 0) filters.push(`contrast(${clamp(1 + adj.contrast / 100, 0, 3)})`);
-  if (adj.saturation !== 0) filters.push(`saturate(${clamp(1 + adj.saturation / 100, 0, 3)})`);
-  if (adj.hue !== 0) filters.push(`hue-rotate(${adj.hue}deg)`);
-  if (adj.blur > 0) filters.push(`blur(${adj.blur}px)`);
-  ctx.filter = filters.length > 0 ? filters.join(' ') : 'none';
-  ctx.drawImage(source, 0, 0, w, h);
-  ctx.filter = 'none';
-
-  const needPixelPass = adj.temperature !== 0 || adj.levels.enabled || adj.curves.enabled;
-  if (needPixelPass) {
-    let lutR = identityLut();
-    let lutG = identityLut();
-    let lutB = identityLut();
-
+  const hasLut = adj.levels.enabled || adj.curves.enabled;
+  let lutR: Uint8Array | null = null;
+  let lutG: Uint8Array | null = null;
+  let lutB: Uint8Array | null = null;
+  if (hasLut) {
+    lutR = identityLut();
+    lutG = identityLut();
+    lutB = identityLut();
     if (adj.levels.enabled) {
       const m = buildLevelsLut(adj.levels.rgb);
       lutR = composeLut(composeLut(lutR, buildLevelsLut(adj.levels.r)), m);
@@ -242,22 +302,112 @@ export function applyAdjustmentsToCanvas(
       lutG = composeLut(composeLut(lutG, buildCurveLut(adj.curves.g)), m);
       lutB = composeLut(composeLut(lutB, buildCurveLut(adj.curves.b)), m);
     }
+  }
 
-    const tempShift = adj.temperature * 0.65;
+  const glResult = applyAdjustmentsWithWebGL(source, adj, srcW, srcH, w, h, lutR, lutG, lutB);
+  if (glResult) return glResult;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return canvas;
+
+  ctx.drawImage(source, 0, 0, w, h);
+
+  const hasBrightness = adj.brightness !== 0;
+  const hasContrast = adj.contrast !== 0;
+  const hasSaturation = adj.saturation !== 0;
+  const hasHue = adj.hue !== 0;
+  const hasTemp = adj.temperature !== 0;
+  const hasBlur = adj.blur > 0;
+
+  if (hasBrightness || hasContrast || hasSaturation || hasHue || hasTemp || hasBlur || hasLut) {
     const imgData = ctx.getImageData(0, 0, w, h);
     const d = imgData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      let rv = d[i];
-      let gv = d[i + 1];
-      let bv = d[i + 2];
-      if (tempShift !== 0) {
-        rv = clamp(Math.round(rv + tempShift), 0, 255);
-        bv = clamp(Math.round(bv - tempShift), 0, 255);
+
+    if (hasBrightness || hasContrast || hasSaturation || hasHue || hasTemp || hasLut) {
+      const brightMult = clamp(1 + adj.brightness / 100, 0, 3);
+      const contrastMult = clamp(1 + adj.contrast / 100, 0, 3);
+      const contrastIntercept = 127.5 * (1 - contrastMult);
+      const satMult = clamp(1 + adj.saturation / 100, 0, 3);
+      const tempShift = adj.temperature * 0.65;
+
+      let m00 = 1, m01 = 0, m02 = 0;
+      let m10 = 0, m11 = 1, m12 = 0;
+      let m20 = 0, m21 = 0, m22 = 1;
+      if (hasHue) {
+        const rad = (adj.hue * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        m00 = 0.213 + cos * 0.787 - sin * 0.213;
+        m01 = 0.715 - cos * 0.715 - sin * 0.715;
+        m02 = 0.072 - cos * 0.072 + sin * 0.928;
+        m10 = 0.213 - cos * 0.213 + sin * 0.143;
+        m11 = 0.715 + cos * 0.285 + sin * 0.14;
+        m12 = 0.072 - cos * 0.072 - sin * 0.283;
+        m20 = 0.213 - cos * 0.213 - sin * 0.787;
+        m21 = 0.715 - cos * 0.715 + sin * 0.715;
+        m22 = 0.072 + cos * 0.928 + sin * 0.072;
       }
-      d[i] = lutR[rv];
-      d[i + 1] = lutG[gv];
-      d[i + 2] = lutB[bv];
+
+      for (let i = 0; i < d.length; i += 4) {
+        let rv = d[i];
+        let gv = d[i + 1];
+        let bv = d[i + 2];
+
+        if (hasBrightness) {
+          rv = clamp(rv * brightMult, 0, 255);
+          gv = clamp(gv * brightMult, 0, 255);
+          bv = clamp(bv * brightMult, 0, 255);
+        }
+        if (hasContrast) {
+          rv = clamp(rv * contrastMult + contrastIntercept, 0, 255);
+          gv = clamp(gv * contrastMult + contrastIntercept, 0, 255);
+          bv = clamp(bv * contrastMult + contrastIntercept, 0, 255);
+        }
+        if (hasSaturation) {
+          const gray = 0.2126 * rv + 0.7152 * gv + 0.0722 * bv;
+          rv = clamp(gray + (rv - gray) * satMult, 0, 255);
+          gv = clamp(gray + (gv - gray) * satMult, 0, 255);
+          bv = clamp(gray + (bv - gray) * satMult, 0, 255);
+        }
+        if (hasHue) {
+          const nr = rv * m00 + gv * m01 + bv * m02;
+          const ng = rv * m10 + gv * m11 + bv * m12;
+          const nb = rv * m20 + gv * m21 + bv * m22;
+          rv = clamp(nr, 0, 255);
+          gv = clamp(ng, 0, 255);
+          bv = clamp(nb, 0, 255);
+        }
+        if (hasTemp) {
+          rv = clamp(rv + tempShift, 0, 255);
+          bv = clamp(bv - tempShift, 0, 255);
+        }
+
+        const ri = clamp(Math.round(rv), 0, 255);
+        const gi = clamp(Math.round(gv), 0, 255);
+        const bi = clamp(Math.round(bv), 0, 255);
+
+        if (lutR && lutG && lutB) {
+          d[i] = lutR[ri];
+          d[i + 1] = lutG[gi];
+          d[i + 2] = lutB[bi];
+        } else {
+          d[i] = ri;
+          d[i + 1] = gi;
+          d[i + 2] = bi;
+        }
+      }
     }
+
+    if (hasBlur) {
+      const radius = Math.max(1, Math.round(adj.blur));
+      applyBoxBlurRGBA(d, w, h, radius);
+      applyBoxBlurRGBA(d, w, h, radius);
+      applyBoxBlurRGBA(d, w, h, radius);
+    }
+
     ctx.putImageData(imgData, 0, 0);
   }
 

@@ -30,6 +30,7 @@ pub struct AppSettings {
     pub theme: String, // "light" | "dark"
     pub language: Option<String>, // "ko" | "en"
     pub default_project_folder: String,
+    pub default_canvas_color: String,
     pub auto_save_enabled: bool,
     pub auto_save_interval_sec: u32,
     pub favorite_colors: Vec<String>,
@@ -49,6 +50,7 @@ impl Default for AppSettings {
             theme: "dark".to_string(),
             language: None,
             default_project_folder: default_dir.to_string_lossy().to_string(),
+            default_canvas_color: "#FFFFFF".to_string(),
             auto_save_enabled: true,
             auto_save_interval_sec: 60,
             favorite_colors: vec![

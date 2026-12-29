@@ -185,6 +185,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 }) => {
   const { lang, tr } = useI18n();
   const [newPresetName, setNewPresetName] = useState('');
+  const [textSubTab, setTextSubTab] = useState<'font' | 'typography' | 'style'>('font');
   const [, setTypoFontTick] = useState(0);
 
   useEffect(() => {
@@ -238,7 +239,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
         </button>
       </div>
 
-      <div className="inspector-body">
+      <div className={`inspector-body ${tab === 'text' && textSubTab === 'typography' ? 'inspector-body-fill' : ''}`}>
         {/* === PROPS TAB === */}
         {tab === 'props' && (
           <>
@@ -262,7 +263,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       value={brushSize}
                       min={1}
                       max={120}
-                      style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                      style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) => onChangeBrush({ size: val })}
                     />
                   </div>
@@ -276,7 +277,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         value={Math.round(brushSoftness * 100)}
                         min={0}
                         max={100}
-                        style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                        style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                         onCommit={(val) => onChangeBrush({ softness: val / 100 })}
                       />
                     </div>
@@ -311,7 +312,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       value={arrowDefaults.strokeWidth}
                       min={1}
                       max={40}
-                      style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                      style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) => onChangeArrowDefaults({ strokeWidth: val })}
                     />
                   </div>
@@ -366,7 +367,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               <div className="panel-card">
                 <div className="panel-card-title">
                   <span>{tr('마크 도구', 'Marquee Tool')}</span>
-                  <span style={{ fontWeight: 500, fontSize: 10 }}>
+                  <span style={{ fontWeight: 500, fontSize: 12.5 }}>
                     {activeTool === 'marqueeRect' || marqueeKind === 'rect'
                       ? tr('사각형', 'Rect')
                       : activeTool === 'marqueeEllipse' || marqueeKind === 'ellipse'
@@ -408,7 +409,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 4 }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 4 }}>
                     {activeTool === 'marqueeRect'
                       ? tr('드래그해 사각형 마킹 영역을 지정하세요. (Shift: 정사각형)', 'Drag to create a rectangular marquee. (Shift: Square)')
                       : tr('드래그해 원형 마킹 영역을 지정하세요. (Shift: 정원)', 'Drag to create an elliptical marquee. (Shift: Circle)')}
@@ -423,7 +424,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               activeTool !== 'curvedArrow' &&
               activeTool !== 'marqueeRect' &&
               activeTool !== 'marqueeEllipse' && (
-                <div className="panel-card" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 18, fontSize: 12, lineHeight: 1.55 }}>
+                <div className="panel-card" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 18, fontSize: 13, lineHeight: 1.55 }}>
                   {activeTool === 'rectangle'
                     ? tr('캔버스를 드래그해 사각형을 그리거나 클릭해 크기·속성을 입력해 생성하세요. (Shift: 정사각형)', 'Drag to draw a rectangle, or click to enter size & properties. (Shift: Square)')
                     : activeTool === 'ellipse'
@@ -500,7 +501,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={curSize}
                           min={24}
                           max={1440}
-                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => applySize(val, true)}
                         />
                       </div>
@@ -521,7 +522,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       value={Math.round(layer.rotation)}
                       min={-180}
                       max={180}
-                      style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                      style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) => onUpdateLayer(layer.id, { rotation: val }, true)}
                     />
                   </div>
@@ -578,7 +579,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       value={Math.round(layer.opacity * 100)}
                       min={0}
                       max={100}
-                      style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                      style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) => onUpdateLayer(layer.id, { opacity: Math.max(0, Math.min(1, val / 100)) }, true)}
                     />
                   </div>
@@ -597,7 +598,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       value={layer.props.border.radius}
                       min={0}
                       max={200}
-                      style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                      style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) =>
                         onUpdateLayer(layer.id, { props: { ...layer.props, border: { ...layer.props.border, radius: val } } }, true)
                       }
@@ -642,7 +643,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={layer.props.border.width}
                           min={1}
                           max={40}
-                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) =>
                             onUpdateLayer(layer.id, { props: { ...layer.props, border: { ...layer.props.border, width: val } } }, true)
                           }
@@ -715,7 +716,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           <button
                             type="button"
                             className="btn btn-icon btn-sm"
-                            style={{ color: 'var(--accent)' }}
+                            style={{ color: 'var(--accent-text)' }}
                             title={tr('마스크 사진 제거', 'Remove mask photo')}
                             onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, imageFill: null } }, true)}
                           >
@@ -757,7 +758,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               value={Math.round((layer.props.fillOpacity ?? 1) * 100)}
                               min={0}
                               max={100}
-                              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                               onCommit={(val) =>
                                 onUpdateLayer(layer.id, { props: { ...layer.props, fillOpacity: Math.max(0, Math.min(1, val / 100)) } }, true)
                               }
@@ -783,7 +784,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             value={layer.props.cornerRadius}
                             min={0}
                             max={200}
-                            style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                            style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                             onCommit={(val) =>
                               onUpdateLayer(layer.id, { props: { ...layer.props, cornerRadius: val } }, true)
                             }
@@ -852,7 +853,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={layer.props.strokeWidth}
                           min={0}
                           max={40}
-                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) =>
                             onUpdateLayer(layer.id, { props: { ...layer.props, strokeWidth: val } }, true)
                           }
@@ -875,7 +876,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={Math.round((layer.props.strokeOpacity ?? 1) * 100)}
                           min={0}
                           max={100}
-                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) =>
                             onUpdateLayer(layer.id, { props: { ...layer.props, strokeOpacity: Math.max(0, Math.min(1, val / 100)) } }, true)
                           }
@@ -906,7 +907,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               key={pos.id}
                               type="button"
                               className={`btn btn-sm ${(layer.props.strokeAlign ?? 'center') === pos.id ? 'btn-active' : ''}`}
-                              style={{ padding: '0 4px', fontSize: 11, height: 24 }}
+                              style={{ padding: '0 4px', fontSize: 12.5, height: 24 }}
                               onClick={() =>
                                 onUpdateLayer(
                                   layer.id,
@@ -960,7 +961,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               value={Math.round((layer.props.fillOpacity ?? 1) * 100)}
                               min={0}
                               max={100}
-                              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                               onCommit={(val) =>
                                 onUpdateLayer(layer.id, { props: { ...layer.props, fillOpacity: Math.max(0, Math.min(1, val / 100)) } }, true)
                               }
@@ -1084,7 +1085,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               </div>
             )}
 
-            {/* Arrow Stamps Catalog (3 rows x 5 cols scrollable) */}
+            {/* Arrow Stamps Catalog */}
             {(activeTool === 'arrow' ||
               activeTool === 'curvedArrow' ||
               (layer?.type === 'shape' &&
@@ -1094,15 +1095,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               <div className="panel-card">
                 <div className="panel-card-title">
                   <span>{tr('화살표 도장', 'Arrow Stamps')}</span>
-                  <span style={{ fontWeight: 500, fontSize: 10 }}>{ARROW_STAMPS.length}</span>
+                  <span style={{ fontWeight: 500, fontSize: 12.5 }}>{ARROW_STAMPS.length}</span>
                 </div>
                 <div
                   style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
                     gap: 4,
-                    maxHeight: 112,
-                    overflowY: 'auto',
                     padding: 2,
                   }}
                 >
@@ -1178,7 +1177,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       value={layer.props.style.fontSize}
                       min={12}
                       max={600}
-                      style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                      style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) => {
                         const nextStyle = { ...layer.props.style, fontSize: val };
                         const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
@@ -1205,7 +1204,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       value={layer.props.style.letterSpacing}
                       min={-15}
                       max={40}
-                      style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                      style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) => {
                         const nextStyle = { ...layer.props.style, letterSpacing: val };
                         const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
@@ -1233,7 +1232,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       min={0.5}
                       max={3}
                       allowFloat
-                      style={{ width: 54, padding: '2px 5px', fontSize: 11 }}
+                      style={{ width: 54, padding: '2px 5px', fontSize: 12.5 }}
                       onCommit={(val) => {
                         const nextStyle = { ...layer.props.style, lineHeight: val };
                         const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
@@ -1360,7 +1359,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         value={Math.round(doc.background.gradientAngle)}
                         min={0}
                         max={360}
-                        style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                        style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                         onCommit={(val) => onUpdateBackground({ ...doc.background, gradientAngle: val }, true)}
                       />
                     </div>
@@ -1403,7 +1402,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
               {/* Background Image Fine-Tuning */}
               {(doc.background.mode === 'image' || doc.background.image?.src) && !doc.background.image?.src && (
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', padding: '10px 6px' }}>
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center', padding: '10px 6px' }}>
                   {tr('배경으로 사용할 이미지를 불러오세요.', 'Import an image to use as the background.')}
                 </div>
               )}
@@ -1483,7 +1482,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         style={{
                           flex: 1,
                           minWidth: 0,
-                          fontSize: 11,
+                          fontSize: 12.5,
                           color: 'var(--text-secondary)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -1506,7 +1505,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={Math.round((bgImg.scale ?? 1) * 100)}
                           min={20}
                           max={400}
-                          style={{ width: 54, padding: '2px 5px', fontSize: 11 }}
+                          style={{ width: 54, padding: '2px 5px', fontSize: 12.5 }}
                           onCommit={(val) => updateBgImg({ scale: Math.max(0.2, Math.min(4, val / 100)) }, true)}
                         />
                       </div>
@@ -1527,7 +1526,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             value={Math.round(bgImg.offsetX ?? 0)}
                             min={-2560}
                             max={2560}
-                            style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                            style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                             onCommit={(val) => updateBgImg({ offsetX: val }, true)}
                           />
                         </div>
@@ -1546,7 +1545,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             value={Math.round(bgImg.offsetY ?? 0)}
                             min={-1440}
                             max={1440}
-                            style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                            style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                             onCommit={(val) => updateBgImg({ offsetY: val }, true)}
                           />
                         </div>
@@ -1562,7 +1561,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
                     <div
                       style={{
-                        fontSize: 11,
+                        fontSize: 12.5,
                         color: 'var(--text-muted)',
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
@@ -1580,7 +1579,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={Math.round(bgRot)}
                           min={-180}
                           max={180}
-                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => updateBgImg({ rotation: val }, true)}
                         />
                       </div>
@@ -1632,7 +1631,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={Math.round((bgImg.opacity ?? 1) * 100)}
                           min={0}
                           max={100}
-                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => updateBgImg({ opacity: Math.max(0, Math.min(1, val / 100)) }, true)}
                         />
                       </div>
@@ -1710,7 +1709,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                 padding: '5px 4px',
                                 flexDirection: 'column',
                                 gap: 4,
-                                fontSize: 11,
+                                fontSize: 12.5,
                               }}
                             >
                               <span
@@ -1767,7 +1766,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               value={bgAdj[key]}
                               min={min}
                               max={max}
-                              style={{ width: 48, padding: '2px 4px', fontSize: 11 }}
+                              style={{ width: 48, padding: '2px 4px', fontSize: 12.5 }}
                               onCommit={(val) => updateBgAdj({ [key]: val }, true)}
                             />
                           </div>
@@ -1832,7 +1831,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={layer.props.adjustments[key]}
                           min={min}
                           max={max}
-                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) =>
                             onUpdateLayer(
                               layer.id,
@@ -1909,23 +1908,44 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             }
           };
 
-          const renderTypographyGallery = (order?: number) => (
-            <div className="panel-card" style={order !== undefined ? { order } : undefined}>
+          const renderTextSubTabs = () => (
+            <div className="text-subtabs" role="tablist" aria-label={tr('텍스트 설정 메뉴', 'Text Settings Menu')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={textSubTab === 'font'}
+                className={`text-subtab ${textSubTab === 'font' ? 'active' : ''}`}
+                onClick={() => setTextSubTab('font')}
+              >
+                {tr('폰트 설정', 'Font')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={textSubTab === 'typography'}
+                className={`text-subtab ${textSubTab === 'typography' ? 'active' : ''}`}
+                onClick={() => setTextSubTab('typography')}
+              >
+                {tr('타이포그래피', 'Typography')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={textSubTab === 'style'}
+                className={`text-subtab ${textSubTab === 'style' ? 'active' : ''}`}
+                onClick={() => setTextSubTab('style')}
+              >
+                {tr('텍스트 스타일', 'Style')}
+              </button>
+            </div>
+          );
+
+          const renderTypographyGallery = () => (
+            <div className="panel-card typography-fill-card">
               <div className="panel-card-title">
                 {tr(`타이포그래피 조합 (${TYPOGRAPHY_PRESETS.length})`, `Typography Templates (${TYPOGRAPHY_PRESETS.length})`)}
               </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                  gridAutoRows: 'max-content',
-                  alignContent: 'start',
-                  gap: 6,
-                  maxHeight: 294,
-                  overflowY: 'auto',
-                  paddingRight: 2,
-                }}
-              >
+              <div className="typography-fill-grid">
                 {TYPOGRAPHY_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
@@ -2006,7 +2026,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </div>
                     <span
                       style={{
-                        fontSize: 10.5,
+                        fontSize: 12.5,
                         color: 'var(--text-secondary)',
                         padding: '4px 6px',
                         whiteSpace: 'nowrap',
@@ -2022,64 +2042,178 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             </div>
           );
 
-          if (!showTextProps) {
+          const renderTextStylePreview = (preset: TextPreset) => {
+            const st = preset.style;
+            const useGrad = Boolean(st.useGradient && st.gradientColorEnd);
+            const gradAngle = st.gradientAngle ?? 180;
+            const fgColor = st.color ?? '#FFFFFF';
+            const fontWeight = st.fontWeight ?? 800;
+            const italic = st.italic ?? false;
+            const fontFamily = st.fontFamily
+              ? `"${st.fontFamily}", "Noto Sans KR", sans-serif`
+              : '"Noto Sans KR", sans-serif';
+
+            const strokeW = st.strokeEnabled ? Math.max(0.8, Math.min(3.5, (st.strokeWidth ?? 4) * 0.25)) : 0;
+            const strokeColor = st.strokeColor ?? '#000000';
+
+            let shadowCss: string | undefined;
+            if (st.shadowEnabled) {
+              const ox = Math.round((st.shadowOffsetX ?? 0) * 0.45);
+              const oy = Math.round((st.shadowOffsetY ?? 4) * 0.45);
+              const blur = Math.max(2, Math.round((st.shadowBlur ?? 12) * 0.45));
+              const col = st.shadowColor ?? 'rgba(0,0,0,0.75)';
+              shadowCss = `${ox}px ${oy}px ${blur}px ${col}`;
+            }
+
+            const boxBg = st.boxEnabled ? (st.boxColor ?? '#E62E2D') : undefined;
+            const boxRadius = st.boxEnabled
+              ? (st.boxRadius ?? 0) >= 999
+                ? 999
+                : Math.round((st.boxRadius ?? 0) * 0.55)
+              : undefined;
+            const boxBorder =
+              st.boxEnabled && st.boxBorderEnabled
+                ? `${Math.max(1, Math.min(3, (st.boxBorderWidth ?? 2) * 0.6))}px ${st.boxBorderStyle ?? 'solid'} ${st.boxBorderColor ?? '#FFFFFF'}`
+                : undefined;
+
+            const cardBg = preset.id === 'none' ? '#1E2028' : '#16181F';
+
+            return (
+              <div
+                style={{
+                  width: '100%',
+                  height: 66,
+                  flexShrink: 0,
+                  background: cardBg,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '4px 6px',
+                  overflow: 'hidden',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: boxBg,
+                    border: boxBorder,
+                    borderRadius: boxRadius,
+                    padding: st.boxEnabled ? '5px 12px' : '2px 4px',
+                    filter: useGrad && shadowCss ? `drop-shadow(${shadowCss})` : undefined,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily,
+                      fontSize: 18,
+                      fontWeight,
+                      fontStyle: italic ? 'italic' : 'normal',
+                      letterSpacing: -0.4,
+                      lineHeight: 1.1,
+                      whiteSpace: 'nowrap',
+                      ...(useGrad
+                        ? {
+                            background: `linear-gradient(${gradAngle}deg, ${fgColor}, ${st.gradientColorEnd})`,
+                            WebkitBackgroundClip: 'text',
+                            backgroundClip: 'text',
+                            WebkitTextFillColor: 'transparent',
+                            color: 'transparent',
+                          }
+                        : {
+                            color: fgColor,
+                          }),
+                      WebkitTextStroke: strokeW > 0 ? `${strokeW}px ${strokeColor}` : undefined,
+                      paintOrder: strokeW > 0 ? 'stroke fill' : undefined,
+                      textShadow: !useGrad ? shadowCss : undefined,
+                    }}
+                  >
+                    {lang === 'ko' ? 'Aa 가나' : 'Aa Text'}
+                  </span>
+                </span>
+              </div>
+            );
+          };
+
+          if (textSubTab === 'typography') {
             return (
               <>
-                <div className="panel-card" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 16 }}>
-                  {tr(
-                    '텍스트 레이어를 선택하거나 아래 타이포그래피 조합을 클릭해 바로 추가하세요.',
-                    'Select a text layer or click a typography template below to insert.'
-                  )}
-                </div>
+                {renderTextSubTabs()}
                 {renderTypographyGallery()}
               </>
             );
           }
 
-          return (
+          if (!showTextProps) {
+            return (
               <>
-                {isTextLayer && (
-                  <div className="panel-card">
-                    <div className="panel-card-title">{tr('내용', 'Content')}</div>
-                    <textarea
-                      className="textarea"
-                      rows={3}
-                      value={layer.props.text}
-                      placeholder={tr('텍스트를 입력하세요', 'Enter your text')}
-                      onChange={(e) => {
-                        const nextText = e.target.value;
-                        const bounds = computeAutoTextBounds(layer, nextText, layer.props.style, { shrinkWidth: true });
-                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, text: nextText } });
-                      }}
-                    />
-                  </div>
-                )}
+                {renderTextSubTabs()}
+                <div className="panel-card" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 16 }}>
+                  {tr(
+                    '텍스트 레이어를 선택하거나 타이포그래피 탭에서 조합을 클릭해 바로 추가하세요.',
+                    'Select a text layer or insert a template from the Typography tab.'
+                  )}
+                </div>
+              </>
+            );
+          }
 
-                {/* Typography Templates */}
-                {renderTypographyGallery(3)}
-
+          if (textSubTab === 'style') {
+            return (
+              <>
+                {renderTextSubTabs()}
                 {/* Text Style Presets */}
-                <div className="panel-card" style={{ order: 4 }}>
+                <div className="panel-card">
                   <div className="panel-card-title">{tr('텍스트 스타일 프리셋', 'Text Style Presets')}</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 5 }}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                      gridAutoRows: 'max-content',
+                      alignContent: 'start',
+                      gap: 6,
+                    }}
+                  >
                     {allPresets.map((preset) => {
                       const pName = getPresetDisplayName(preset.id, preset.name, lang);
+                      const isActive = textPresetId === preset.id;
                       return (
-                        <div key={preset.id} style={{ display: 'flex', gap: 2, minWidth: 0 }}>
+                        <div key={preset.id} style={{ position: 'relative', minWidth: 0 }}>
                           <button
                             type="button"
                             title={pName}
-                            className={`btn btn-sm ${textPresetId === preset.id ? 'btn-active' : ''}`}
-                            style={{
-                              flex: 1,
-                              minWidth: 0,
-                              height: 28,
-                              padding: '0 6px',
-                              justifyContent: 'center',
-                            }}
                             onClick={() => updateTextStyle({ ...preset.style }, { commit: true, presetId: preset.id })}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              height: 92,
+                              minHeight: 92,
+                              padding: 0,
+                              borderRadius: 6,
+                              border: isActive
+                                ? '2px solid var(--accent)'
+                                : '1px solid var(--border-strong)',
+                              background: 'var(--bg-elevated)',
+                              overflow: 'hidden',
+                              cursor: 'pointer',
+                              textAlign: 'center',
+                              transition: 'border-color 0.15s, transform 0.1s',
+                            }}
                           >
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {renderTextStylePreview(preset)}
+                            <span
+                              style={{
+                                fontSize: 12.5,
+                                color: 'var(--text-secondary)',
+                                padding: '4px 6px',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                width: '100%',
+                              }}
+                            >
                               {pName}
                             </span>
                           </button>
@@ -2087,11 +2221,24 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             <button
                               type="button"
                               className="btn btn-icon btn-sm"
-                              style={{ width: 24, height: 28, flexShrink: 0, color: 'var(--accent)' }}
-                              onClick={() => onDeleteTextPreset(preset.id)}
+                              style={{
+                                position: 'absolute',
+                                top: 4,
+                                right: 4,
+                                width: 20,
+                                height: 20,
+                                padding: 0,
+                                background: 'rgba(18, 20, 26, 0.8)',
+                                border: '1px solid var(--border-strong)',
+                                color: 'var(--accent-text)',
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteTextPreset(preset.id);
+                              }}
                               title={tr('사용자 프리셋 삭제', 'Delete custom preset')}
                             >
-                              <Trash2 size={11} />
+                              <Trash2 size={10} />
                             </button>
                           )}
                         </div>
@@ -2128,9 +2275,32 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </button>
                   </div>
                 </div>
+              </>
+            );
+          }
+
+          return (
+              <>
+                {renderTextSubTabs()}
+                {isTextLayer && (
+                  <div className="panel-card">
+                    <div className="panel-card-title">{tr('내용', 'Content')}</div>
+                    <textarea
+                      className="textarea"
+                      rows={3}
+                      value={layer.props.text}
+                      placeholder={tr('텍스트를 입력하세요', 'Enter your text')}
+                      onChange={(e) => {
+                        const nextText = e.target.value;
+                        const bounds = computeAutoTextBounds(layer, nextText, layer.props.style, { shrinkWidth: true });
+                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, text: nextText } });
+                      }}
+                    />
+                  </div>
+                )}
 
                 {/* Font & Size */}
-                <div className="panel-card" style={{ order: 1 }}>
+                <div className="panel-card">
                   <div className="panel-card-title">{tr('폰트 · 크기', 'Font & Size')}</div>
                   <FontDropdown
                     embeddedCategories={embeddedFonts}
@@ -2149,7 +2319,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         value={textStyle.fontSize}
                         min={12}
                         max={600}
-                        style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                        style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                         onCommit={(val) => updateTextStyle({ fontSize: val }, { commit: true, autoBounds: true, shrinkWidth: false })}
                       />
                     </div>
@@ -2197,7 +2367,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           value={Math.round(layer.rotation ?? 0)}
                           min={-180}
                           max={180}
-                          style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => onUpdateLayer(layer.id, { rotation: val }, true)}
                         />
                       </div>
@@ -2242,7 +2412,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         value={textStyle.letterSpacing}
                         min={-15}
                         max={40}
-                        style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                        style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                         onCommit={(val) => updateTextStyle({ letterSpacing: val }, { commit: true, autoBounds: true, shrinkWidth: false })}
                       />
                     </div>
@@ -2262,7 +2432,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         min={0.5}
                         max={3}
                         allowFloat
-                        style={{ width: 54, padding: '2px 5px', fontSize: 11 }}
+                        style={{ width: 54, padding: '2px 5px', fontSize: 12.5 }}
                         onCommit={(val) => updateTextStyle({ lineHeight: val }, { commit: true, autoBounds: true, shrinkWidth: false })}
                       />
                     </div>
@@ -2278,7 +2448,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 </div>
 
                 {/* Color, Stroke, Shadow, Box */}
-                <div className="panel-card" style={{ order: 2 }}>
+                <div className="panel-card">
                   <div className="panel-card-title">{tr('색상 · 외곽선 · 그림자 · 배경 박스', 'Color · Stroke · Shadow · Box')}</div>
                   <div className="field-row">
                     <span className="field-label">{tr('글자색', 'Text Color')}</span>
@@ -2302,7 +2472,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             value={Math.round(textColorOpacity * 100)}
                             min={0}
                             max={100}
-                            style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                            style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                             onCommit={(val) => updateTextStyle({ colorOpacity: val / 100 }, { commit: true })}
                           />
                         </div>
@@ -2364,7 +2534,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             value={textStyle.strokeWidth}
                             min={1}
                             max={24}
-                            style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                            style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                             onCommit={(val) => updateTextStyle({ strokeWidth: val }, { commit: true })}
                           />
                         </div>
@@ -2376,6 +2546,32 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           onChange={(e) => updateTextStyle({ strokeWidth: Number(e.target.value) })}
                         />
                       </div>
+                      {(() => {
+                        const parsedStroke = parseColor(textStyle.strokeColor || '#000000');
+                        const strokeOpacity =
+                          textStyle.strokeOpacity !== undefined ? textStyle.strokeOpacity : parsedStroke.a;
+                        return (
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('외곽선 투명도', 'Stroke Opacity')}</span>
+                              <EditableNumberInput
+                                value={Math.round(strokeOpacity * 100)}
+                                min={0}
+                                max={100}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                onCommit={(val) => updateTextStyle({ strokeOpacity: val / 100 }, { commit: true })}
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={Math.round(strokeOpacity * 100)}
+                              onChange={(e) => updateTextStyle({ strokeOpacity: Number(e.target.value) / 100 })}
+                            />
+                          </div>
+                        );
+                      })()}
                     </>
                   )}
 
@@ -2477,7 +2673,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               value={Math.round(sh.opacity * 100)}
                               min={0}
                               max={100}
-                              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                               onCommit={(val) => updateShadow({ opacity: val / 100 }, true)}
                             />
                           </div>
@@ -2498,7 +2694,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                   value={sh.distance}
                                   min={0}
                                   max={120}
-                                  style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                                  style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                                   onCommit={(val) => updateShadow({ distance: val }, true)}
                                 />
                               </div>
@@ -2517,7 +2713,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                   value={Math.round(sh.angle)}
                                   min={0}
                                   max={360}
-                                  style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                                  style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                                   onCommit={(val) => updateShadow({ angle: val }, true)}
                                 />
                               </div>
@@ -2538,7 +2734,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               value={sh.size}
                               min={0}
                               max={60}
-                              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                               onCommit={(val) => updateShadow({ size: val }, true)}
                             />
                           </div>
@@ -2557,7 +2753,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               value={sh.blur}
                               min={0}
                               max={100}
-                              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                               onCommit={(val) => updateShadow({ blur: val }, true)}
                             />
                           </div>
@@ -2625,7 +2821,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               value={Math.round(boxOpacity * 100)}
                               min={0}
                               max={100}
-                              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                               onCommit={(val) => {
                                 const nextOp = val / 100;
                                 updateBoxStyle({
@@ -2656,7 +2852,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               value={st.boxRadius}
                               min={0}
                               max={200}
-                              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                               onCommit={(val) => updateBoxStyle({ boxRadius: val }, true)}
                             />
                           </div>
@@ -2676,7 +2872,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                 value={st.boxPaddingX}
                                 min={0}
                                 max={120}
-                                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                                 onCommit={(val) => updateBoxStyle({ boxPaddingX: val }, true)}
                               />
                             </div>
@@ -2695,7 +2891,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                 value={st.boxPaddingY}
                                 min={0}
                                 max={80}
-                                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                                 onCommit={(val) => updateBoxStyle({ boxPaddingY: val }, true)}
                               />
                             </div>
@@ -2727,7 +2923,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                 value={st.boxTextOffsetY ?? 0}
                                 min={-40}
                                 max={40}
-                                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                                 onCommit={(val) => updateBoxStyle({ boxTextOffsetY: val }, true)}
                               />
                             </div>
@@ -2781,7 +2977,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                   value={st.boxBorderWidth}
                                   min={1}
                                   max={40}
-                                  style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                                  style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                                   onCommit={(val) => updateBoxStyle({ boxBorderWidth: val }, true)}
                                 />
                               </div>
@@ -2846,7 +3042,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                   value={Math.round(borderOpacity * 100)}
                                   min={0}
                                   max={100}
-                                  style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                                  style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                                   onCommit={(val) => {
                                     const nextOp = val / 100;
                                     updateBoxStyle({

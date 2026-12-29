@@ -65,7 +65,7 @@ export const ColorPickerButton: React.FC<ColorPickerButtonProps> = ({
           <span style={{ position: 'absolute', inset: 0, background: color }} />
         </span>
         {showHex && (
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>
             {rgbaToHex(parseColor(color), false)}
           </span>
         )}
@@ -250,7 +250,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
           <div className="checker-bg" style={{ width: 42, height: 22, borderRadius: 4, overflow: 'hidden', border: '1px solid var(--border-strong)', position: 'relative' }}>
             <div style={{ position: 'absolute', inset: 0, background: currentCss }} />
           </div>
-          <span style={{ fontSize: 12, fontWeight: 700 }}>{tr('컬러 피커', 'Color Picker')}</span>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>{tr('컬러 피커', 'Color Picker')}</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           {'EyeDropper' in window && (
@@ -267,7 +267,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
         </div>
       </div>
 
-      {copied && <div style={{ fontSize: 11, color: 'var(--ok)', textAlign: 'right' }}>{tr('HEX 복사됨', 'HEX Copied')}</div>}
+      {copied && <div style={{ fontSize: 12.5, color: 'var(--ok)', textAlign: 'right' }}>{tr('HEX 복사됨', 'HEX Copied')}</div>}
 
       {/* Saturation/Value square + Hue slider */}
       <div style={{ display: 'flex', gap: 8 }}>
@@ -374,7 +374,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
 
       {/* HEX & RGB inputs */}
       <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr 1fr', gap: 5 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, color: 'var(--text-secondary)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12.5, color: 'var(--text-secondary)' }}>
           HEX
           <EditableTextInput
             className="input"
@@ -383,7 +383,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
             onCommit={(val) => applyHex(val)}
           />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, color: 'var(--text-secondary)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12.5, color: 'var(--text-secondary)' }}>
           R
           <EditableNumberInput
             className="input"
@@ -394,7 +394,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
             onCommit={(val) => applyRgb('r', val)}
           />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, color: 'var(--text-secondary)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12.5, color: 'var(--text-secondary)' }}>
           G
           <EditableNumberInput
             className="input"
@@ -405,7 +405,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
             onCommit={(val) => applyRgb('g', val)}
           />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, color: 'var(--text-secondary)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12.5, color: 'var(--text-secondary)' }}>
           B
           <EditableNumberInput
             className="input"
@@ -420,7 +420,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
 
       {/* User registered favorite colors */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
           <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{tr('사용자 색상', 'Saved Colors')} ({favorites.length})</span>
           <button
             type="button"

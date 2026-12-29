@@ -62,6 +62,7 @@ import { ClipartModal } from './components/ClipartPanel';
 import { BgRemoveModal } from './components/BgRemoveModal';
 import { ShapeImageMaskModal } from './components/ShapeImageMaskModal';
 import { ExportModal } from './components/ExportModal';
+import { YouTubePublishModal } from './components/YouTubePublishModal';
 import { StartModal, type StartModalStep } from './components/StartModal';
 import { SettingsModal } from './components/SettingsModal';
 import { YouTubePreviewModal } from './components/YouTubePreviewModal';
@@ -89,6 +90,7 @@ export default function App() {
     theme: 'dark',
     language: undefined,
     defaultProjectFolder: '',
+    defaultCanvasColor: '#FFFFFF',
     autoSaveEnabled: true,
     autoSaveIntervalSec: 60,
     favoriteColors: ['#FF0000', '#FFFFFF', '#000000', '#FFD400', '#00C8FF', '#22C55E', '#A855F7', '#FF6B35'],
@@ -240,6 +242,7 @@ export default function App() {
   const [bgRemoveOpen, setBgRemoveOpen] = useState(false);
   const [shapeImageOpen, setShapeImageOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [youtubePublishOpen, setYoutubePublishOpen] = useState(false);
   // Open project hub automatically on app launch
   const [startOpen, setStartOpen] = useState(true);
   const [startStep, setStartStep] = useState<StartModalStep>('hub');
@@ -311,7 +314,20 @@ export default function App() {
   // Initial load: settings, font catalog (lazy-loaded on demand), clipart, platform info
   useEffect(() => {
     setTimeout(fitZoom, 120);
-    loadSettings().then((s) => setSettings(s)).catch(() => {});
+    loadSettings()
+      .then((s) => {
+        setSettings(s);
+        const bgColor = s.defaultCanvasColor || '#FFFFFF';
+        setDoc((prev) =>
+          prev.layers.length === 0
+            ? {
+                ...prev,
+                background: { mode: 'solid', color1: bgColor, color2: bgColor, gradientAngle: 135 },
+              }
+            : prev
+        );
+      })
+      .catch(() => {});
     getPlatformInfo().then(setPlatformInfo).catch(() => {});
     listCustomClipart().then(setCustomClipart).catch(() => {});
     listEmbeddedFonts()
@@ -784,7 +800,7 @@ export default function App() {
         target = await pickProjectSavePath(doc.name, settings.defaultProjectFolder || undefined);
         if (!target) return false;
       }
-      const thumb = renderThumbnailDataUrl(doc, 320, 180);
+      const thumb = renderThumbnailDataUrl(doc, 480, 270);
       await saveProjectFile(target, JSON.stringify(doc), thumb);
       setProjectPath(target);
       setDirty(false);
@@ -1086,7 +1102,7 @@ export default function App() {
       }
       if (mod && e.key.toLowerCase() === 'o') {
         e.preventDefault();
-        runWithUnsavedCheck(handleOpenProject);
+        runWithUnsavedCheck(() => { setStartStep('open'); setStartOpen(true); });
         return;
       }
       if (e.key === 'F1') {
@@ -1783,7 +1799,7 @@ export default function App() {
         safeZone={safeZone}
         onChangeSafeZone={setSafeZone}
         onNew={() => runWithUnsavedCheck(() => { setStartStep('hub'); setStartOpen(true); })}
-        onOpen={() => runWithUnsavedCheck(handleOpenProject)}
+        onOpen={() => runWithUnsavedCheck(() => { setStartStep('open'); setStartOpen(true); })}
         onSave={() => { void handleSaveProject(false); }}
         onSaveAs={() => { void handleSaveProject(true); }}
         onUndo={handleUndo}
@@ -1797,6 +1813,7 @@ export default function App() {
         onToggleTheme={() => updateSettings({ ...settings, theme: settings.theme === 'dark' ? 'light' : 'dark' })}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenExport={() => setExportOpen(true)}
+        onOpenYouTubePublish={() => setYoutubePublishOpen(true)}
         onOpenSponsor={() => setSponsorOpen(true)}
         onQuitApp={() => {
           if (dirtyRef.current) {
@@ -1862,6 +1879,7 @@ export default function App() {
           brushSize={brushSize}
           selectedIds={selectedIds}
           safeZone={safeZone}
+          theme={settings.theme}
           onChangeZoomPan={(z, p) => { setZoom(z); setPan(p); }}
           onSelect={(ids) => {
             setSelectedIds(ids);
@@ -2523,10 +2541,21 @@ export default function App() {
         />
       )}
 
+      {youtubePublishOpen && (
+        <YouTubePublishModal
+          doc={doc}
+          defaultFormat={settings.defaultExportFormat}
+          defaultQuality={settings.defaultJpgQuality}
+          onClose={() => setYoutubePublishOpen(false)}
+          onNotify={notify}
+        />
+      )}
+
       {startOpen && (
         <StartModal
           initialStep={startStep}
           recentProjects={settings.recentProjects}
+          defaultCanvasColor={settings.defaultCanvasColor ?? '#FFFFFF'}
           onCreateDoc={(newDoc) => {
             setDoc(newDoc);
             setProjectPath(null);
@@ -2542,6 +2571,7 @@ export default function App() {
           onRenameRecent={handleRenameRecentProject}
           onDeleteRecent={handleDeleteRecentProjects}
           onClose={() => setStartOpen(false)}
+          onQuit={() => setQuitConfirmOpen(true)}
         />
       )}
 

@@ -8,6 +8,7 @@ native/vision-helper/.build/
 /background/
 /icon/
 /icon2/
+/icon3/
 /spon/
 .DS_Store
 *.dmg

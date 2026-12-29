@@ -53,6 +53,7 @@ interface CanvasViewportProps {
   brushSize: number;
   selectedIds: string[];
   safeZone: SafeZoneOptions;
+  theme?: 'light' | 'dark';
   onChangeZoomPan: (zoom: number, pan: Point) => void;
   onSelect: (ids: string[]) => void;
   onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commit?: boolean) => void;
@@ -223,6 +224,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   onPlaceArrowStamp,
   pendingClipart = null,
   onPlaceClipart,
+  theme = 'dark',
 }) => {
   const { tr } = useI18n();
   const stageRef = useRef<HTMLDivElement>(null);
@@ -592,6 +594,14 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     const minDocY = (0 - stageSize.h / 2 - pan.y) / zoom + CANVAS_HEIGHT / 2;
     const maxDocY = (stageSize.h - stageSize.h / 2 - pan.y) / zoom + CANVAS_HEIGHT / 2;
 
+    const rootStyle = getComputedStyle(document.documentElement);
+    const isLight = theme === 'light';
+    const rulerBg = rootStyle.getPropertyValue('--ruler-bg').trim() || (isLight ? '#f4f4f6' : '#18181d');
+    const rulerText = rootStyle.getPropertyValue('--ruler-text').trim() || (isLight ? '#52525c' : '#9494a3');
+    const rulerTick = rootStyle.getPropertyValue('--ruler-tick').trim() || (isLight ? 'rgba(0,0,0,0.32)' : 'rgba(255,255,255,0.35)');
+    const rulerSpan = rootStyle.getPropertyValue('--ruler-span').trim() || (isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)');
+    const rulerBorder = rootStyle.getPropertyValue('--ruler-border').trim() || (isLight ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.14)');
+
     // Horizontal ruler
     const tc = topRulerRef.current;
     if (tc) {
@@ -604,18 +614,18 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       const ctx = tc.getContext('2d');
       if (ctx) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.fillStyle = '#1e1e24';
+        ctx.fillStyle = rulerBg;
         ctx.fillRect(0, 0, stageSize.w, RULER_SIZE);
 
         // Highlight canvas span (0..2560)
         const sx0 = Math.max(0, docToScreenX(0));
         const sx1 = Math.min(stageSize.w, docToScreenX(CANVAS_WIDTH));
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillStyle = rulerSpan;
         ctx.fillRect(sx0, 0, Math.max(0, sx1 - sx0), RULER_SIZE);
 
         const startX = Math.floor(minDocX / minor) * minor;
-        ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-        ctx.fillStyle = '#a8a8b5';
+        ctx.strokeStyle = rulerTick;
+        ctx.fillStyle = rulerText;
         ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.textBaseline = 'top';
         ctx.lineWidth = 1;
@@ -634,7 +644,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         }
 
         // Bottom border
-        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.strokeStyle = rulerBorder;
         ctx.beginPath();
         ctx.moveTo(0, RULER_SIZE - 0.5);
         ctx.lineTo(stageSize.w, RULER_SIZE - 0.5);
@@ -678,18 +688,18 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       const ctx = lc.getContext('2d');
       if (ctx) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.fillStyle = '#1e1e24';
+        ctx.fillStyle = rulerBg;
         ctx.fillRect(0, 0, RULER_SIZE, stageSize.h);
 
         // Highlight canvas span (0..1440)
         const sy0 = Math.max(0, docToScreenY(0));
         const sy1 = Math.min(stageSize.h, docToScreenY(CANVAS_HEIGHT));
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillStyle = rulerSpan;
         ctx.fillRect(0, sy0, RULER_SIZE, Math.max(0, sy1 - sy0));
 
         const startY = Math.floor(minDocY / minor) * minor;
-        ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-        ctx.fillStyle = '#a8a8b5';
+        ctx.strokeStyle = rulerTick;
+        ctx.fillStyle = rulerText;
         ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.lineWidth = 1;
 
@@ -713,7 +723,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         }
 
         // Right border
-        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.strokeStyle = rulerBorder;
         ctx.beginPath();
         ctx.moveTo(RULER_SIZE - 0.5, 0);
         ctx.lineTo(RULER_SIZE - 0.5, stageSize.h);
@@ -744,7 +754,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         }
       }
     }
-  }, [safeZone.showRulers, stageSize, zoom, pan]);
+  }, [safeZone.showRulers, stageSize, zoom, pan, theme]);
 
   useEffect(() => {
     drawRulers();
@@ -2075,14 +2085,14 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       {safeZone.showRulers && (
         <div
           style={{
-            background: '#1e1e24',
-            borderRight: '1px solid rgba(255,255,255,0.14)',
-            borderBottom: '1px solid rgba(255,255,255,0.14)',
+            background: 'var(--ruler-bg)',
+            borderRight: '1px solid var(--ruler-border)',
+            borderBottom: '1px solid var(--ruler-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: 10,
-            color: '#9494a3',
+            fontSize: 12.5,
+            color: 'var(--ruler-text)',
             fontFamily: 'var(--font-mono)',
           }}
         >
@@ -2092,7 +2102,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
       {/* Horizontal top pixel ruler (isolated box so canvas bitmap never blocks shrinking) */}
       {safeZone.showRulers && (
-        <div style={{ position: 'relative', minWidth: 0, height: RULER_SIZE, overflow: 'hidden', background: '#1e1e24' }}>
+        <div style={{ position: 'relative', minWidth: 0, height: RULER_SIZE, overflow: 'hidden', background: 'var(--ruler-bg)' }}>
           <canvas
             ref={topRulerRef}
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
@@ -2102,7 +2112,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
       {/* Vertical left pixel ruler (isolated box so canvas bitmap never blocks shrinking) */}
       {safeZone.showRulers && (
-        <div style={{ position: 'relative', width: RULER_SIZE, minHeight: 0, overflow: 'hidden', background: '#1e1e24' }}>
+        <div style={{ position: 'relative', width: RULER_SIZE, minHeight: 0, overflow: 'hidden', background: 'var(--ruler-bg)' }}>
           <canvas
             ref={leftRulerRef}
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
@@ -3097,7 +3107,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                     className="btn btn-sm btn-primary"
                     style={{
                       padding: '6px 14px',
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: 700,
                       borderRadius: 999,
                       boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
@@ -3115,7 +3125,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                     title={tr('미리보기 취소 (Esc)', 'Cancel Preview (Esc)')}
                     style={{
                       padding: '6px 10px',
-                      fontSize: 12,
+                      fontSize: 13,
                       borderRadius: 999,
                       background: 'rgba(24,24,27,0.9)',
                       color: '#FFFFFF',
@@ -3611,7 +3621,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               zIndex: 65,
             }}
           >
-            <span style={{ fontSize: 11, color: '#e2e8f0', fontWeight: 500 }}>
+            <span style={{ fontSize: 12.5, color: '#e2e8f0', fontWeight: 500 }}>
               {lassoKind === 'freehand'
                 ? tr('선택 도구로 영역을 이동한 뒤 적용하세요', 'Move the selection with Select tool, then apply')
                 : tr('영역·앵커를 드래그해 조절 후 적용하세요', 'Drag area or anchors to adjust, then apply')}
@@ -3975,7 +3985,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               zIndex: 66,
             }}
           >
-            <span style={{ fontSize: 11, color: '#93c5fd', fontWeight: 600, marginRight: 2 }}>
+            <span style={{ fontSize: 12.5, color: '#93c5fd', fontWeight: 600, marginRight: 2 }}>
               {tr('마킹 영역', 'Marquee')}
             </span>
             <button type="button" className="btn btn-sm" onClick={() => onCopyMarquee?.()}>
@@ -4014,7 +4024,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               zIndex: 66,
             }}
           >
-            <span style={{ fontSize: 11, color: '#7dd3fc', fontWeight: 600, marginRight: 2 }}>
+            <span style={{ fontSize: 12.5, color: '#7dd3fc', fontWeight: 600, marginRight: 2 }}>
               {tr('펜 경로', 'Pen Path')}
             </span>
             {!penClosed && penNodes.length >= 3 && (
@@ -4126,7 +4136,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                 color: '#ffffff',
                 border: '1px solid rgba(255, 255, 255, 0.16)',
                 boxShadow: '0 4px 12px rgba(0, 0, 0, 0.35)',
-                fontSize: 11,
+                fontSize: 12.5,
                 fontWeight: 600,
                 lineHeight: 1.2,
                 whiteSpace: 'nowrap',

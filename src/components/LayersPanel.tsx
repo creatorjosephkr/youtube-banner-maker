@@ -218,7 +218,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                 value={Math.round(selectedLayer.opacity * 100)}
                 min={0}
                 max={100}
-                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                 onCommit={(val) => onUpdate(selectedLayer.id, { opacity: Math.max(0, Math.min(1, val / 100)) })}
               />
             </div>
@@ -271,7 +271,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
               <button
                 type="button"
                 className="btn btn-icon btn-sm"
-                style={{ width: 22, height: 22, color: 'var(--accent)' }}
+                style={{ width: 22, height: 22, color: 'var(--accent-text)' }}
                 title={tr('선택 레이어 삭제', 'Delete selected layer')}
                 onClick={() => setConfirmDelete({ type: 'layer', id: selectedLayer.id, name: selectedLayer.name })}
               >
@@ -282,7 +282,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
         </div>
 
         {indexed.length === 0 && !hasBackgroundImage ? (
-          <div style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)', fontSize: 11 }}>
+          <div style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}>
             {tr('레이어가 없습니다. 위 버튼으로 레이어를 추가하세요.', 'No layers yet. Use the buttons above to add one.')}
           </div>
         ) : (
@@ -350,10 +350,10 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   <span
                     style={{
                       minWidth: 20,
-                      fontSize: 11,
+                      fontSize: 12.5,
                       fontFamily: 'var(--font-mono)',
                       fontWeight: 700,
-                      color: selected ? 'var(--accent)' : 'var(--text-muted)',
+                      color: selected ? 'var(--accent-text)' : 'var(--text-muted)',
                       textAlign: 'center',
                     }}
                     title={tr(`레이어 번호 ${num}`, `Layer #${num}`)}
@@ -390,7 +390,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                     ) : (
                       <div
                         style={{
-                          fontSize: 11,
+                          fontSize: 12.5,
                           fontWeight: selected ? 600 : 400,
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -442,7 +442,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   <button
                     type="button"
                     className="btn btn-icon btn-sm"
-                    style={{ width: 20, height: 20, border: 'none', background: 'transparent', color: 'var(--accent)' }}
+                    style={{ width: 20, height: 20, border: 'none', background: 'transparent', color: 'var(--accent-text)' }}
                     title={tr('레이어 삭제', 'Delete layer')}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -466,7 +466,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                 <span
                   style={{
                     minWidth: 20,
-                    fontSize: 11,
+                    fontSize: 12.5,
                     fontFamily: 'var(--font-mono)',
                     fontWeight: 700,
                     color: 'var(--text-muted)',
@@ -486,7 +486,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
                     style={{
-                      fontSize: 11,
+                      fontSize: 12.5,
                       fontWeight: 600,
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -515,7 +515,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                   <button
                     type="button"
                     className="btn btn-icon btn-sm"
-                    style={{ width: 20, height: 20, border: 'none', background: 'transparent', color: 'var(--accent)' }}
+                    style={{ width: 20, height: 20, border: 'none', background: 'transparent', color: 'var(--accent-text)' }}
                     title={tr('배경 삭제', 'Delete Background')}
                     onClick={(e) => {
                       e.stopPropagation();

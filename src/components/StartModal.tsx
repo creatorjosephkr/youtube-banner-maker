@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock, FilePlus2, FolderCog, FolderOpen, LayoutTemplate, Plus, X, ZoomIn } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock, FilePlus2, FolderCog, FolderOpen, LayoutTemplate, Plus, Power, X, ZoomIn } from 'lucide-react';
 import { createBlankBanner, STARTER_TEMPLATES, type StarterTemplate } from '../data/starterTemplates';
 import { renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureDocumentFontsLoaded } from '../utils/fontLoader';
@@ -27,23 +27,28 @@ function formatSavedDate(iso: string, lang: 'ko' | 'en'): string {
   }
 }
 
-export type StartModalStep = 'hub' | 'templates';
+export type StartModalStep = 'hub' | 'templates' | 'open';
 
 interface StartModalProps {
   initialStep: StartModalStep;
   recentProjects: RecentProjectEntry[];
+  defaultCanvasColor?: string;
   onCreateDoc: (doc: BannerDocument) => void;
   onOpenFile: () => void;
   onOpenRecent: (path: string) => void;
   onRenameRecent: (path: string, newName: string) => Promise<void>;
   onDeleteRecent: (paths: string[]) => Promise<void>;
   onClose: () => void;
+  onQuit?: () => void;
 }
 
-const THUMB_W = 360;
-const THUMB_H = 202;
-const ZOOM_W = 1280;
-const ZOOM_H = 720;
+const THUMB_W = 512;
+const THUMB_H = 288;
+const SIDE_PREVIEW_PANEL_W = 560;
+const SIDE_PREVIEW_W = 1280;
+const SIDE_PREVIEW_H = 720;
+const ZOOM_W = 1920;
+const ZOOM_H = 1080;
 
 // Persist rendered previews and preview documents across modal opens
 const templatePreviewCache = new Map<string, string>();
@@ -79,12 +84,14 @@ function renderSingleTemplatePreview(id: string, onAssetLoad?: () => void): stri
   if (!ctx) return null;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, THUMB_W, THUMB_H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.scale(THUMB_W / doc.width, THUMB_H / doc.height);
   renderDocumentToCanvas(ctx, doc, {
     includeChecker: false,
     onAssetLoad,
   });
-  const dataUrl = c.toDataURL('image/jpeg', 0.86);
+  const dataUrl = c.toDataURL('image/png');
   templatePreviewCache.set(id, dataUrl);
   return dataUrl;
 }
@@ -92,21 +99,27 @@ function renderSingleTemplatePreview(id: string, onAssetLoad?: () => void): stri
 export const StartModal: React.FC<StartModalProps> = ({
   initialStep,
   recentProjects,
+  defaultCanvasColor = '#FFFFFF',
   onCreateDoc,
   onOpenFile,
   onOpenRecent,
   onRenameRecent,
   onDeleteRecent,
   onClose,
+  onQuit,
 }) => {
   const { lang, tr } = useI18n();
   const [step, setStep] = useState<StartModalStep>(initialStep);
   const [managerOpen, setManagerOpen] = useState(false);
   const [selectedRecentPath, setSelectedRecentPath] = useState<string | null>(null);
   const [recentPreviewSnapshot, setRecentPreviewSnapshot] = useState<RecentProjectEntry | null>(null);
+  const [sideRecentPreviewUrl, setSideRecentPreviewUrl] = useState<string | null>(null);
   const [zoomedRecent, setZoomedRecent] = useState<RecentProjectEntry | null>(null);
   const [zoomRecentPreviewUrl, setZoomRecentPreviewUrl] = useState<string | null>(null);
   const [selectedTplId, setSelectedTplId] = useState<string>(STARTER_TEMPLATES[0].id);
+  const [previewedTplId, setPreviewedTplId] = useState<string | null>(null);
+  const [tplPreviewSnapshot, setTplPreviewSnapshot] = useState<StarterTemplate | null>(null);
+  const [sideTplPreviewUrl, setSideTplPreviewUrl] = useState<string | null>(null);
   const [zoomedTplId, setZoomedTplId] = useState<string | null>(null);
   const [zoomPreviewUrl, setZoomPreviewUrl] = useState<string | null>(null);
   const [tplCategory, setTplCategory] = useState<string>('전체');
@@ -134,6 +147,7 @@ export const StartModal: React.FC<StartModalProps> = ({
   );
 
   const selectedTpl = templateById.get(selectedTplId) ?? STARTER_TEMPLATES[0];
+  const previewedTpl = previewedTplId ? templateById.get(previewedTplId) ?? null : null;
   const zoomedTpl = zoomedTplId ? templateById.get(zoomedTplId) ?? null : null;
   const zoomedIndex = useMemo(
     () => (zoomedTplId ? filteredTemplates.findIndex((t) => t.id === zoomedTplId) : -1),
@@ -146,6 +160,7 @@ export const StartModal: React.FC<StartModalProps> = ({
       const nextTpl = filteredTemplates[nextIdx];
       if (!nextTpl) return;
       setSelectedTplId(nextTpl.id);
+      setPreviewedTplId((prev) => (prev ? nextTpl.id : prev));
       setZoomedTplId(nextTpl.id);
     },
     [filteredTemplates, zoomedIndex]
@@ -167,6 +182,12 @@ export const StartModal: React.FC<StartModalProps> = ({
       setRecentPreviewSnapshot(selectedRecent);
     }
   }, [selectedRecent]);
+
+  useEffect(() => {
+    if (previewedTpl) {
+      setTplPreviewSnapshot(previewedTpl);
+    }
+  }, [previewedTpl]);
 
   useEffect(() => {
     if (zoomedRecent && !recentProjects.some((rp) => rp.path === zoomedRecent.path)) {
@@ -201,6 +222,8 @@ export const StartModal: React.FC<StartModalProps> = ({
         if (!ctx) return;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, ZOOM_W, ZOOM_H);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.scale(ZOOM_W / doc.width, ZOOM_H / doc.height);
         renderDocumentToCanvas(ctx, doc, {
           includeChecker: false,
@@ -208,7 +231,7 @@ export const StartModal: React.FC<StartModalProps> = ({
             if (!cancelled) renderHiRes(doc);
           },
         });
-        setZoomRecentPreviewUrl(canvas.toDataURL('image/jpeg', 0.92));
+        setZoomRecentPreviewUrl(canvas.toDataURL('image/png'));
       };
 
       loadProjectFile(zoomedRecent.path)
@@ -231,8 +254,104 @@ export const StartModal: React.FC<StartModalProps> = ({
     };
   }, [zoomedRecent]);
 
-  const recentPreviewOpen = step === 'hub' && Boolean(selectedRecent);
+  const isRecentStep = step === 'hub' || step === 'open';
+  const recentPreviewOpen = isRecentStep && Boolean(selectedRecent);
   const shownRecentPreview = selectedRecent ?? recentPreviewSnapshot;
+  const tplPreviewOpen = step === 'templates' && Boolean(previewedTpl);
+  const shownTplPreview = previewedTpl ?? tplPreviewSnapshot;
+  const sidePreviewOpen = recentPreviewOpen || tplPreviewOpen;
+
+  // Render crisp preview for recent project side panel
+  useEffect(() => {
+    if (!isRecentStep || !selectedRecent) {
+      setSideRecentPreviewUrl(null);
+      return;
+    }
+    let cancelled = false;
+    setSideRecentPreviewUrl(selectedRecent.thumbnailDataUrl || null);
+
+    if (!isTauri()) return;
+
+    const renderSide = (doc: BannerDocument) => {
+      if (cancelled) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = SIDE_PREVIEW_W;
+      canvas.height = SIDE_PREVIEW_H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, SIDE_PREVIEW_W, SIDE_PREVIEW_H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.scale(SIDE_PREVIEW_W / doc.width, SIDE_PREVIEW_H / doc.height);
+      renderDocumentToCanvas(ctx, doc, {
+        includeChecker: false,
+        onAssetLoad: () => {
+          if (!cancelled) renderSide(doc);
+        },
+      });
+      setSideRecentPreviewUrl(canvas.toDataURL('image/png'));
+    };
+
+    loadProjectFile(selectedRecent.path)
+      .then((res) => {
+        if (cancelled) return;
+        const parsed = JSON.parse(res.manifestJson) as BannerDocument;
+        renderSide(parsed);
+        ensureDocumentFontsLoaded(parsed).then((newlyLoaded) => {
+          if (!cancelled && newlyLoaded) renderSide(parsed);
+        });
+      })
+      .catch(() => {
+        // Keep thumbnail fallback
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [step, selectedRecent]);
+
+  // Render crisp preview for template side panel
+  useEffect(() => {
+    if (step !== 'templates' || !previewedTplId) {
+      setSideTplPreviewUrl(null);
+      return;
+    }
+    const doc = getPreviewDoc(previewedTplId);
+    if (!doc) return;
+
+    let cancelled = false;
+    const canvas = document.createElement('canvas');
+    canvas.width = SIDE_PREVIEW_W;
+    canvas.height = SIDE_PREVIEW_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const renderSide = () => {
+      if (cancelled) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, SIDE_PREVIEW_W, SIDE_PREVIEW_H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.scale(SIDE_PREVIEW_W / doc.width, SIDE_PREVIEW_H / doc.height);
+      renderDocumentToCanvas(ctx, doc, {
+        includeChecker: false,
+        onAssetLoad: () => {
+          if (!cancelled) renderSide();
+        },
+      });
+      setSideTplPreviewUrl(canvas.toDataURL('image/png'));
+    };
+
+    renderSide();
+    ensureDocumentFontsLoaded(doc).then((newlyLoaded) => {
+      if (!cancelled && newlyLoaded) renderSide();
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [step, previewedTplId]);
 
   // Render high-resolution preview when zoomed modal is open
   useEffect(() => {
@@ -254,6 +373,8 @@ export const StartModal: React.FC<StartModalProps> = ({
       if (cancelled) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, ZOOM_W, ZOOM_H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.scale(ZOOM_W / doc.width, ZOOM_H / doc.height);
       renderDocumentToCanvas(ctx, doc, {
         includeChecker: false,
@@ -261,7 +382,7 @@ export const StartModal: React.FC<StartModalProps> = ({
           if (!cancelled) renderHiRes();
         },
       });
-      setZoomPreviewUrl(canvas.toDataURL('image/jpeg', 0.92));
+      setZoomPreviewUrl(canvas.toDataURL('image/png'));
     };
 
     renderHiRes();
@@ -404,7 +525,8 @@ export const StartModal: React.FC<StartModalProps> = ({
     <div
       className="modal-backdrop"
       onClick={() => {
-        if (step === 'hub') setSelectedRecentPath(null);
+        if (isRecentStep) setSelectedRecentPath(null);
+        else if (step === 'templates') setPreviewedTplId(null);
       }}
     >
       <div
@@ -421,22 +543,22 @@ export const StartModal: React.FC<StartModalProps> = ({
           onClick={(e) => e.stopPropagation()}
           style={{
             position: 'relative',
-            width: recentPreviewOpen ? 420 : 0,
-            marginRight: recentPreviewOpen ? 14 : 0,
-            opacity: recentPreviewOpen ? 1 : 0,
+            width: sidePreviewOpen ? SIDE_PREVIEW_PANEL_W : 0,
+            marginRight: sidePreviewOpen ? 14 : 0,
+            opacity: sidePreviewOpen ? 1 : 0,
             overflow: 'hidden',
             flexShrink: 0,
-            pointerEvents: recentPreviewOpen ? 'auto' : 'none',
+            pointerEvents: sidePreviewOpen ? 'auto' : 'none',
             transition: 'width 260ms ease-in-out, margin-right 260ms ease-in-out, opacity 220ms ease-in-out',
           }}
         >
-          {shownRecentPreview && (
+          {isRecentStep && shownRecentPreview && (
             <div
               className="modal-card"
               style={{
                 position: 'absolute',
                 inset: 0,
-                width: 420,
+                width: SIDE_PREVIEW_PANEL_W,
                 maxWidth: '100%',
                 height: '100%',
                 maxHeight: '100%',
@@ -498,9 +620,9 @@ export const StartModal: React.FC<StartModalProps> = ({
                     color: 'var(--text-muted)',
                   }}
                 >
-                  {shownRecentPreview.thumbnailDataUrl ? (
+                  {sideRecentPreviewUrl || shownRecentPreview.thumbnailDataUrl ? (
                     <img
-                      src={shownRecentPreview.thumbnailDataUrl}
+                      src={sideRecentPreviewUrl || shownRecentPreview.thumbnailDataUrl || undefined}
                       alt={shownRecentPreview.name}
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
@@ -535,13 +657,13 @@ export const StartModal: React.FC<StartModalProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                     <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('저장 날짜', 'Saved Date')}</div>
                     <div style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
                       {formatSavedDate(shownRecentPreview.updatedAt, lang)}
                     </div>
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                     <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('위치 (경로)', 'Location')}</div>
                     <div
                       title={shownRecentPreview.path}
@@ -557,19 +679,151 @@ export const StartModal: React.FC<StartModalProps> = ({
               </div>
             </div>
           )}
+
+          {step === 'templates' && shownTplPreview && (
+            <div
+              className="modal-card"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: SIDE_PREVIEW_PANEL_W,
+                maxWidth: '100%',
+                height: '100%',
+                maxHeight: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                transform: tplPreviewOpen ? 'translateX(0)' : 'translateX(-20px)',
+                transition: 'transform 260ms ease-in-out',
+              }}
+            >
+              <div className="modal-header" style={{ flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <span
+                    title={getTemplateNameLabel(shownTplPreview.id, shownTplPreview.name, lang)}
+                    style={{
+                      fontWeight: 700,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {getTemplateNameLabel(shownTplPreview.id, shownTplPreview.name, lang)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-icon btn-sm"
+                  onClick={() => setPreviewedTplId(null)}
+                  title={tr('미리보기 닫기', 'Close preview')}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div
+                className="modal-body"
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div
+                  style={{
+                    position: 'relative',
+                    width: '100%',
+                    aspectRatio: '16 / 9',
+                    flexShrink: 0,
+                    borderRadius: 10,
+                    overflow: 'hidden',
+                    border: '1px solid var(--border-strong)',
+                    background: '#121318',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  {sideTplPreviewUrl || templatePreviews[shownTplPreview.id] ? (
+                    <img
+                      src={sideTplPreviewUrl || templatePreviews[shownTplPreview.id]}
+                      alt={shownTplPreview.name}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : (
+                    tr('미리보기를 불러오는 중…', 'Loading preview…')
+                  )}
+                  <button
+                    type="button"
+                    title={tr('템플릿 확대 보기', 'Zoom preview')}
+                    aria-label={tr('템플릿 확대 보기', 'Zoom preview')}
+                    onClick={() => {
+                      setSelectedTplId(shownTplPreview.id);
+                      setZoomedTplId(shownTplPreview.id);
+                    }}
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      bottom: 10,
+                      width: 32,
+                      height: 32,
+                      borderRadius: 8,
+                      border: '1px solid rgba(255,255,255,0.28)',
+                      background: 'rgba(15, 18, 26, 0.78)',
+                      color: '#FFFFFF',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      padding: 0,
+                      backdropFilter: 'blur(4px)',
+                    }}
+                  >
+                    <ZoomIn size={16} />
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('카테고리', 'Category')}</div>
+                    <div style={{ color: 'var(--text-primary)' }}>
+                      {getTemplateCategoryLabel(shownTplPreview.category, lang)}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('설명', 'Description')}</div>
+                    <div style={{ color: 'var(--text-primary)', lineHeight: 1.45 }}>
+                      {getTemplateDescLabel(shownTplPreview.id, shownTplPreview.description, lang)}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('크기', 'Dimensions')}</div>
+                    <div style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
+                      2560 × 1440 px
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div
           className="modal-card"
           style={{
-            width: step === 'hub' ? 840 : 940,
+            width: isRecentStep ? 840 : 940,
             maxWidth: '95vw',
-            maxHeight: step === 'hub' ? '94vh' : '88vh',
+            maxHeight: isRecentStep ? '94vh' : '88vh',
             flexShrink: 1,
           }}
           onClick={(e) => {
             e.stopPropagation();
-            if (step === 'hub') setSelectedRecentPath(null);
+            if (isRecentStep) setSelectedRecentPath(null);
+            else if (step === 'templates') setPreviewedTplId(null);
           }}
         >
         <div className="modal-header">
@@ -581,77 +835,102 @@ export const StartModal: React.FC<StartModalProps> = ({
               height={28}
               style={{ width: 28, height: 28, borderRadius: 7, objectFit: 'cover', flexShrink: 0, display: 'block' }}
             />
-            <span>{step === 'hub' ? tr('아트마루 — 시작하기', 'ArtMaru — Get Started') : tr('템플릿으로 시작하기', 'Start from Template')}</span>
+            <span>
+              {step === 'hub'
+                ? tr('아트마루 — 시작하기', 'ArtMaru — Get Started')
+                : step === 'open'
+                  ? tr('프로젝트 열기', 'Open Project')
+                  : tr('템플릿으로 시작하기', 'Start from Template')}
+            </span>
           </div>
           <button type="button" className="btn btn-icon btn-sm" onClick={onClose} title={tr('닫기', 'Close')}>
             <X size={15} />
           </button>
         </div>
 
-        {/* Step 1: Project Hub */}
-        {step === 'hub' && (
+        {/* Step 1: Project Hub / Simple Open Project */}
+        {isRecentStep && (
           <div
             className="modal-body"
             style={{ display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'visible' }}
             onClick={() => setSelectedRecentPath(null)}
           >
-            <div className="grid-3" style={{ gap: 10 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCreateDoc(createBlankBanner());
-                  onClose();
-                }}
-              >
-                <FilePlus2 size={18} />
-                <span>{tr('새 프로젝트', 'New Project')}</span>
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13, fontWeight: 600 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setStep('templates');
-                }}
-              >
-                <LayoutTemplate size={18} />
-                <span>{tr('템플릿으로 시작하기', 'Start from Template')}</span>
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13, fontWeight: 600 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenFile();
-                  onClose();
-                }}
-              >
-                <FolderOpen size={18} />
-                <span>{tr('프로젝트 찾기', 'Browse Projects')}</span>
-              </button>
-            </div>
+            {step === 'hub' && (
+              <div className="grid-3" style={{ gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCreateDoc(createBlankBanner(undefined, defaultCanvasColor));
+                    onClose();
+                  }}
+                >
+                  <FilePlus2 size={18} />
+                  <span>{tr('새 프로젝트', 'New Project')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13, fontWeight: 600 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedRecentPath(null);
+                    setStep('templates');
+                  }}
+                >
+                  <LayoutTemplate size={18} />
+                  <span>{tr('템플릿으로 시작하기', 'Start from Template')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13, fontWeight: 600 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenFile();
+                    onClose();
+                  }}
+                >
+                  <FolderOpen size={18} />
+                  <span>{tr('프로젝트 찾기', 'Browse Projects')}</span>
+                </button>
+              </div>
+            )}
 
             <div>
               <div className="panel-card-title" style={{ marginBottom: 10 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <Clock size={12} /> {tr('최근 프로젝트 (최대 8개)', 'Recent Projects (up to 8)')}
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setManagerOpen(true);
-                  }}
-                >
-                  <FolderCog size={12} />
-                  <span>{tr('프로젝트 관리', 'Manage Projects')}</span>
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {step === 'open' && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenFile();
+                        onClose();
+                      }}
+                    >
+                      <FolderOpen size={12} />
+                      <span>{tr('프로젝트 찾기', 'Browse Projects')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setManagerOpen(true);
+                    }}
+                  >
+                    <FolderCog size={12} />
+                    <span>{tr('프로젝트 관리', 'Manage Projects')}</span>
+                  </button>
+                </div>
               </div>
 
               {recentList.length === 0 ? (
@@ -662,7 +941,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                     padding: 36,
                     textAlign: 'center',
                     color: 'var(--text-muted)',
-                    fontSize: 12,
+                    fontSize: 13,
                   }}
                 >
                   {tr('최근 저장된 프로젝트가 없습니다.', 'No recent projects yet.')}
@@ -678,6 +957,11 @@ export const StartModal: React.FC<StartModalProps> = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedRecentPath(rp.path);
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        onOpenRecent(rp.path);
+                        onClose();
                       }}
                       title={rp.path}
                       style={{
@@ -704,7 +988,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontSize: 11,
+                          fontSize: 12.5,
                           fontWeight: 700,
                           color: 'var(--text-muted)',
                         }}
@@ -718,7 +1002,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                       <div
                         style={{
                           width: '100%',
-                          fontSize: 11,
+                          fontSize: 12.5,
                           fontWeight: 600,
                           textAlign: 'center',
                           overflow: 'hidden',
@@ -740,17 +1024,31 @@ export const StartModal: React.FC<StartModalProps> = ({
 
         {/* Step 2: Real-preview Template Picker */}
         {step === 'templates' && (
-          <div ref={templatesBodyRef} className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div
+            ref={templatesBodyRef}
+            className="modal-body"
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            onClick={() => setPreviewedTplId(null)}
+          >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <button type="button" className="btn btn-sm" onClick={() => setStep('hub')}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPreviewedTplId(null);
+                  setStep('hub');
+                }}
+              >
                 <ArrowLeft size={13} /> {tr('뒤로', 'Back')}
               </button>
               <button
                 type="button"
                 className="btn btn-sm"
-                style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 600 }}
-                onClick={() => {
-                  onCreateDoc(createBlankBanner());
+                style={{ borderColor: 'var(--accent)', color: 'var(--accent-text)', fontWeight: 600 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCreateDoc(createBlankBanner(undefined, defaultCanvasColor));
                   onClose();
                 }}
               >
@@ -769,7 +1067,10 @@ export const StartModal: React.FC<StartModalProps> = ({
                   key={cat}
                   type="button"
                   className={`btn btn-sm ${tplCategory === cat ? 'btn-active' : ''}`}
-                  onClick={() => setTplCategory(cat)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTplCategory(cat);
+                  }}
                 >
                   {getTemplateCategoryLabel(cat, lang)}
                 </button>
@@ -786,11 +1087,16 @@ export const StartModal: React.FC<StartModalProps> = ({
                     data-tpl-id={tpl.id}
                     role="button"
                     tabIndex={0}
-                    onClick={() => setSelectedTplId(tpl.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedTplId(tpl.id);
+                      setPreviewedTplId(tpl.id);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         setSelectedTplId(tpl.id);
+                        setPreviewedTplId(tpl.id);
                       }
                     }}
                     onDoubleClick={() => {
@@ -835,6 +1141,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedTplId(tpl.id);
+                          setPreviewedTplId(tpl.id);
                           setZoomedTplId(tpl.id);
                         }}
                         onDoubleClick={(e) => e.stopPropagation()}
@@ -860,8 +1167,8 @@ export const StartModal: React.FC<StartModalProps> = ({
                       </button>
                     </div>
                     <div>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-primary)' }}>{getTemplateNameLabel(tpl.id, tpl.name, lang)}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.25 }}>{getTemplateCategoryLabel(tpl.category, lang)}</div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>{getTemplateNameLabel(tpl.id, tpl.name, lang)}</div>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.25 }}>{getTemplateCategoryLabel(tpl.category, lang)}</div>
                     </div>
                   </div>
                 );
@@ -871,14 +1178,41 @@ export const StartModal: React.FC<StartModalProps> = ({
         )}
 
         <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            {step === 'hub'
+          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            {isRecentStep
               ? selectedRecent
                 ? `${tr('선택됨', 'Selected')}: ${selectedRecent.name}`
                 : tr('프로젝트 파일 형식: .artmaru', 'Project file format: .artmaru')
               : `${tr('선택됨', 'Selected')}: ${getTemplateNameLabel(selectedTpl.id, selectedTpl.name, lang)} — ${getTemplateDescLabel(selectedTpl.id, selectedTpl.description, lang)}`}
           </span>
           <div style={{ display: 'flex', gap: 8 }} onClick={(e) => e.stopPropagation()}>
+            {step === 'open' && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  onOpenFile();
+                  onClose();
+                }}
+              >
+                <FolderOpen size={13} />
+                <span>{tr('프로젝트 찾기', 'Browse Projects')}</span>
+              </button>
+            )}
+            {step === 'open' && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!selectedRecent}
+                onClick={() => {
+                  if (!selectedRecent) return;
+                  onOpenRecent(selectedRecent.path);
+                  onClose();
+                }}
+              >
+                {tr('프로젝트 열기', 'Open Project')}
+              </button>
+            )}
             {step === 'hub' && selectedRecent && (
               <button
                 type="button"
@@ -894,6 +1228,12 @@ export const StartModal: React.FC<StartModalProps> = ({
             <button type="button" className="btn" onClick={onClose}>
               {tr('닫기', 'Close')}
             </button>
+            {step === 'hub' && onQuit && (
+              <button type="button" className="btn" onClick={onQuit}>
+                <Power size={13} />
+                <span>{tr('종료', 'Quit')}</span>
+              </button>
+            )}
             {step === 'templates' && (
               <button
                 type="button"
@@ -961,18 +1301,18 @@ export const StartModal: React.FC<StartModalProps> = ({
                     style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                   />
                 ) : (
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                     {tr('미리보기가 없습니다.', 'No preview available.')}
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                 {zoomedRecent.path}
               </div>
             </div>
 
             <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
                 {formatSavedDate(zoomedRecent.updatedAt, lang)}
               </span>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -1031,7 +1371,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                 </span>
                 <span
                   style={{
-                    fontSize: 11,
+                    fontSize: 12.5,
                     color: 'var(--text-muted)',
                     background: 'var(--bg-input)',
                     padding: '2px 8px',
@@ -1074,7 +1414,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                     style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                   />
                 ) : (
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                     {tr('미리보기를 불러오는 중…', 'Loading preview…')}
                   </span>
                 )}
@@ -1135,13 +1475,13 @@ export const StartModal: React.FC<StartModalProps> = ({
                   </>
                 )}
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                 {getTemplateDescLabel(zoomedTpl.id, zoomedTpl.description, lang)}
               </div>
             </div>
 
             <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                 {zoomedIndex >= 0
                   ? `${zoomedIndex + 1} / ${filteredTemplates.length} · 2560 × 1440 px`
                   : '2560 × 1440 px'}

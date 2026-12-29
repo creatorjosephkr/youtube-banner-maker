@@ -8,6 +8,7 @@ mod fonts;
 mod onnx_bg;
 mod project;
 mod settings;
+mod youtube;
 
 const BLOG_URL: &str = "https://blog.naver.com/josephk1010";
 const GITHUB_URL: &str = "https://github.com/creatorjosephkr/youtube-banner-maker";
@@ -59,6 +60,36 @@ fn open_user_guide(app: tauri::AppHandle) {
     open_user_guide_window(&app);
 }
 
+fn open_youtube_connect_guide_window(app_handle: &tauri::AppHandle) {
+    if let Some(win) = app_handle.get_webview_window("youtube-guide") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return;
+    }
+
+    let builder = WebviewWindowBuilder::new(
+        app_handle,
+        "youtube-guide",
+        WebviewUrl::App("index.html?view=youtube-guide".into()),
+    )
+    .title("아트마루(ArtMaru) — 유튜브 채널 연결 가이드")
+    .inner_size(1180.0, 820.0)
+    .min_inner_size(640.0, 540.0)
+    .resizable(true)
+    .center();
+
+    #[cfg(target_os = "windows")]
+    let builder = builder.decorations(false);
+
+    let _ = builder.build();
+}
+
+#[tauri::command]
+fn open_youtube_connect_guide(app: tauri::AppHandle) {
+    open_youtube_connect_guide_window(&app);
+}
+
 #[tauri::command]
 fn open_external_link(url: String) {
     if url.starts_with("https://") || url.starts_with("http://") {
@@ -73,7 +104,7 @@ fn set_window_theme(app: tauri::AppHandle, theme: String) {
     } else {
         Some(tauri::Theme::Dark)
     };
-    for label in ["main", "guide"] {
+    for label in ["main", "guide", "youtube-guide"] {
         if let Some(win) = app.get_webview_window(label) {
             let _ = win.set_theme(target_theme);
         }
@@ -224,7 +255,14 @@ pub fn run() {
             export::save_exported_image,
             export::reveal_in_folder,
             export::read_file_as_data_url,
+            youtube::youtube_get_status,
+            youtube::youtube_save_oauth_config,
+            youtube::youtube_connect_account,
+            youtube::youtube_cancel_connect,
+            youtube::youtube_disconnect_account,
+            youtube::youtube_upload_banner,
             open_user_guide,
+            open_youtube_connect_guide,
             open_external_link,
             set_window_theme,
             exit_app,

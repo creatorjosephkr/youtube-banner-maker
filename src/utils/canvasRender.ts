@@ -1296,14 +1296,24 @@ function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer 
 
   // Outer stroke first (so fill stays crisp inside)
   if (st.strokeEnabled && st.strokeWidth > 0) {
-    ctx.strokeStyle = st.strokeColor;
-    ctx.lineWidth = st.strokeWidth * 2;
-    ctx.lineJoin = 'round';
-    ctx.miterLimit = 2;
-    lines.forEach((line, idx) => {
-      const y = -totalH / 2 + lineH * idx + lineH / 2 + textYOffset;
-      drawLineText(line, y, 'stroke');
-    });
+    const parsedStroke = parseColor(st.strokeColor || '#000000');
+    const strokeOpacity =
+      st.strokeOpacity !== undefined ? clamp(st.strokeOpacity, 0, 1) : clamp(parsedStroke.a, 0, 1);
+    if (strokeOpacity > 0) {
+      ctx.strokeStyle = rgbaToCss({
+        r: parsedStroke.r,
+        g: parsedStroke.g,
+        b: parsedStroke.b,
+        a: strokeOpacity,
+      });
+      ctx.lineWidth = st.strokeWidth * 2;
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+      lines.forEach((line, idx) => {
+        const y = -totalH / 2 + lineH * idx + lineH / 2 + textYOffset;
+        drawLineText(line, y, 'stroke');
+      });
+    }
   }
 
   ctx.fillStyle = fillStyle;
@@ -1458,6 +1468,8 @@ export function renderThumbnailDataUrl(doc: BannerDocument, width = 384, height 
   c.height = height;
   const ctx = c.getContext('2d');
   if (!ctx) return '';
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.scale(width / doc.width, height / doc.height);
   renderDocumentToCanvas(ctx, doc, { includeChecker: false });
   return c.toDataURL('image/png');

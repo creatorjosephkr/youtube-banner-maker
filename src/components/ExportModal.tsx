@@ -86,7 +86,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div className="modal-card" style={{ width: 620 }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <span>{tr('이미지 내보내기 (2560 × 1440 px)', 'Export Image (2560 × 1440 px)')}</span>
+          <span>{tr('배너 이미지 저장 (2560 × 1440 px)', 'Save Banner Image (2560 × 1440 px)')}</span>
           <button type="button" className="btn btn-icon btn-sm" onClick={onClose} title={tr('닫기', 'Close')}>
             <X size={15} />
           </button>
@@ -115,7 +115,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 }
               }}
             />
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-secondary)' }}>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, color: 'var(--text-secondary)' }}>
               .{format}
             </span>
           </div>
@@ -147,7 +147,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 borderRadius: 8,
                 background: 'var(--warn-soft)',
                 border: '1px solid rgba(245, 158, 11, 0.45)',
-                fontSize: 12,
+                fontSize: 13,
                 color: 'var(--text-primary)',
                 display: 'flex',
                 gap: 8,
@@ -212,7 +212,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
 
           {lastSavedPath && (
-            <div className="field-row" style={{ justifyContent: 'space-between', fontSize: 11, color: 'var(--ok)' }}>
+            <div className="field-row" style={{ justifyContent: 'space-between', fontSize: 12.5, color: 'var(--ok)' }}>
               <span>{tr('저장됨:', 'Saved:')} {lastSavedPath}</span>
               <button type="button" className="btn btn-sm" onClick={() => revealInFolder(lastSavedPath)}>
                 <FolderOpen size={12} /> {tr('폴더에서 보기', 'Show in Folder')}

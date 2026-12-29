@@ -49,7 +49,7 @@ export const UnsavedConfirmModal: React.FC<UnsavedConfirmModalProps> = ({
               `Changes to "${docName}" have not been saved.`
             )}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
             {tr(
               '계속하기 전에 현재 작업을 저장하시겠습니까?',
               'Do you want to save your current work before continuing?'
@@ -61,7 +61,7 @@ export const UnsavedConfirmModal: React.FC<UnsavedConfirmModalProps> = ({
           <button
             type="button"
             className="btn"
-            style={{ color: 'var(--accent)' }}
+            style={{ color: 'var(--accent-text)' }}
             onClick={onDiscardAndContinue}
           >
             {tr('저장 안 함', "Don't Save")}

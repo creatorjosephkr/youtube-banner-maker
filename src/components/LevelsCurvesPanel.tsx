@@ -315,7 +315,7 @@ export const LevelsCurvesPanel: React.FC<LevelsCurvesPanelProps> = ({
               value={lvl.inputBlack}
               min={0}
               max={250}
-              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
               onCommit={(val) => updateChannelLevels({ inputBlack: Math.min(val, lvl.inputWhite - 2) })}
             />
           </div>
@@ -337,7 +337,7 @@ export const LevelsCurvesPanel: React.FC<LevelsCurvesPanelProps> = ({
               min={0.2}
               max={3.0}
               allowFloat
-              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
               onCommit={(val) => updateChannelLevels({ gamma: val })}
             />
           </div>
@@ -357,7 +357,7 @@ export const LevelsCurvesPanel: React.FC<LevelsCurvesPanelProps> = ({
               value={lvl.inputWhite}
               min={5}
               max={255}
-              style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
               onCommit={(val) => updateChannelLevels({ inputWhite: Math.max(val, lvl.inputBlack + 2) })}
             />
           </div>
@@ -379,7 +379,7 @@ export const LevelsCurvesPanel: React.FC<LevelsCurvesPanelProps> = ({
                 value={lvl.outputBlack}
                 min={0}
                 max={255}
-                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                 onCommit={(val) => updateChannelLevels({ outputBlack: val })}
               />
             </div>
@@ -398,7 +398,7 @@ export const LevelsCurvesPanel: React.FC<LevelsCurvesPanelProps> = ({
                 value={lvl.outputWhite}
                 min={0}
                 max={255}
-                style={{ width: 52, padding: '2px 4px', fontSize: 11 }}
+                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                 onCommit={(val) => updateChannelLevels({ outputWhite: val })}
               />
             </div>
@@ -459,7 +459,7 @@ export const LevelsCurvesPanel: React.FC<LevelsCurvesPanelProps> = ({
             cursor: 'crosshair',
           }}
         />
-        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
           {tr('클릭: 제어점 추가 · 드래그: 곡률 조절 · 더블클릭: 점 삭제', 'Click: add point · Drag: adjust · Double-click: delete')}
         </div>
 

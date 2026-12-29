@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, type BannerDocument } from '../types/editor';
 import { renderDocumentToCanvas } from '../utils/canvasRender';
 import { useI18n } from '../i18n';
+import { isTauri } from '../services/tauriBridge';
 
 interface FullscreenPreviewModalProps {
   doc: BannerDocument;
@@ -12,6 +13,13 @@ interface FullscreenPreviewModalProps {
 export const FullscreenPreviewModal: React.FC<FullscreenPreviewModalProps> = ({ doc, onClose }) => {
   const { tr } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    containerRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     const c = canvasRef.current;
@@ -23,18 +31,91 @@ export const FullscreenPreviewModal: React.FC<FullscreenPreviewModalProps> = ({ 
   }, [doc]);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
+    let disposed = false;
+    let enteredTauriFullscreen = false;
+    let enteredWebFullscreen = false;
+    let unlistenResize: (() => void) | null = null;
+    let settled = false;
+
+    const enterFullscreen = async () => {
+      if (isTauri()) {
+        try {
+          const { getCurrentWindow } = await import('@tauri-apps/api/window');
+          const win = getCurrentWindow();
+          const already = await win.isFullscreen();
+          if (!already && !disposed) {
+            await win.setFullscreen(true);
+            enteredTauriFullscreen = true;
+            // Wait briefly for macOS fullscreen animation before monitoring exit
+            setTimeout(() => {
+              settled = true;
+            }, 600);
+            unlistenResize = await win.onResized(async () => {
+              if (disposed || !settled) return;
+              try {
+                const stillFull = await win.isFullscreen();
+                if (!stillFull && !disposed) {
+                  enteredTauriFullscreen = false;
+                  onCloseRef.current();
+                }
+              } catch {
+                // ignore
+              }
+            });
+          }
+        } catch {
+          // ignore
+        }
+      } else if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        try {
+          await document.documentElement.requestFullscreen();
+          enteredWebFullscreen = true;
+        } catch {
+          // ignore
+        }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+
+    const onWebFsChange = () => {
+      if (!disposed && enteredWebFullscreen && !document.fullscreenElement) {
+        enteredWebFullscreen = false;
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener('fullscreenchange', onWebFsChange);
+
+    void enterFullscreen();
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('fullscreenchange', onWebFsChange);
+      if (unlistenResize) unlistenResize();
+      if (isTauri() && enteredTauriFullscreen) {
+        import('@tauri-apps/api/window')
+          .then(({ getCurrentWindow }) => getCurrentWindow().setFullscreen(false))
+          .catch(() => {});
+      } else if (enteredWebFullscreen && document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.code === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
 
   return (
     <div
+      ref={containerRef}
+      tabIndex={-1}
       style={{
         position: 'fixed',
         inset: 0,
@@ -44,6 +125,7 @@ export const FullscreenPreviewModal: React.FC<FullscreenPreviewModalProps> = ({ 
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
+        outline: 'none',
       }}
     >
       <canvas
@@ -74,7 +156,7 @@ export const FullscreenPreviewModal: React.FC<FullscreenPreviewModalProps> = ({ 
           WebkitBackdropFilter: 'blur(8px)',
           padding: '0 12px',
           height: 32,
-          fontSize: 12,
+          fontSize: 13,
           fontWeight: 600,
           boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
         }}

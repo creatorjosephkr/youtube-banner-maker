@@ -357,7 +357,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
             <input
               ref={searchRef}
               className="input"
-              style={{ width: '100%', paddingLeft: 26, height: 26, fontSize: 11 }}
+              style={{ width: '100%', paddingLeft: 26, height: 26, fontSize: 12.5 }}
               placeholder={tr('폰트 검색... (↑↓ 실시간 미리보기)', 'Search... (↑↓ live preview)')}
               value={search}
               onChange={(e) => {
@@ -373,7 +373,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
               <button
                 type="button"
                 className={`btn btn-sm ${category === '전체' ? 'btn-active' : ''}`}
-                style={{ height: 21, padding: '0 6px', fontSize: 11 }}
+                style={{ height: 21, padding: '0 6px', fontSize: 12.5 }}
                 onClick={() => {
                   setCategory('전체');
                   setActiveIdx(0);
@@ -386,7 +386,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
                   key={cat.name}
                   type="button"
                   className={`btn btn-sm ${category === cat.name ? 'btn-active' : ''}`}
-                  style={{ height: 21, padding: '0 6px', fontSize: 11 }}
+                  style={{ height: 21, padding: '0 6px', fontSize: 12.5 }}
                   onClick={() => {
                     setCategory(cat.name);
                     setActiveIdx(0);
@@ -416,7 +416,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
             }}
           >
             {activeList.length === 0 ? (
-              <div style={{ padding: 18, textAlign: 'center', color: 'var(--text-muted)', fontSize: 11 }}>
+              <div style={{ padding: 18, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}>
                 {tab === 'embedded' && allEmbedded.length === 0
                   ? tr(
                       '브라우저 미리보기 모드에서는 내장 Fonts/ 폴더를 불러올 수 없습니다.',
@@ -471,7 +471,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
                       >
                         {item.displayName}
                       </div>
-                      <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                         {getFontCategoryLabel(item.category, lang)}
                         {item.weightLabel ? ` · ${item.weightLabel}` : ''}
                       </div>
@@ -495,7 +495,7 @@ export const FontDropdown: React.FC<FontDropdownProps> = ({
                             width: 22,
                             height: 22,
                             borderRadius: 4,
-                            color: 'var(--accent)',
+                            color: 'var(--accent-text)',
                             flexShrink: 0,
                           }}
                         >

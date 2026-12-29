@@ -15,8 +15,10 @@ import { isTauri, loadProjectFile, revealInFolder } from '../services/tauriBridg
 import { renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureDocumentFontsLoaded } from '../utils/fontLoader';
 
-const ZOOM_W = 1280;
-const ZOOM_H = 720;
+const SIDE_PREVIEW_W = 960;
+const SIDE_PREVIEW_H = 540;
+const ZOOM_W = 1920;
+const ZOOM_H = 1080;
 
 interface ProjectManagerModalProps {
   projects: RecentProjectEntry[];
@@ -55,6 +57,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
   const [activePath, setActivePath] = useState<string | null>(null);
   const [previewSnapshot, setPreviewSnapshot] = useState<RecentProjectEntry | null>(null);
+  const [sidePreviewUrl, setSidePreviewUrl] = useState<string | null>(null);
   const [zoomedProject, setZoomedProject] = useState<RecentProjectEntry | null>(null);
   const [zoomPreviewUrl, setZoomPreviewUrl] = useState<string | null>(null);
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
@@ -108,6 +111,56 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   const previewOpen = Boolean(activeProject);
   const shownPreview = activeProject ?? previewSnapshot;
 
+  // Render crisp preview for active project side panel
+  useEffect(() => {
+    if (!activeProject) {
+      setSidePreviewUrl(null);
+      return;
+    }
+    let cancelled = false;
+    setSidePreviewUrl(activeProject.thumbnailDataUrl || null);
+
+    if (!isTauri()) return;
+
+    const renderSide = (doc: BannerDocument) => {
+      if (cancelled) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = SIDE_PREVIEW_W;
+      canvas.height = SIDE_PREVIEW_H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, SIDE_PREVIEW_W, SIDE_PREVIEW_H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.scale(SIDE_PREVIEW_W / doc.width, SIDE_PREVIEW_H / doc.height);
+      renderDocumentToCanvas(ctx, doc, {
+        includeChecker: false,
+        onAssetLoad: () => {
+          if (!cancelled) renderSide(doc);
+        },
+      });
+      setSidePreviewUrl(canvas.toDataURL('image/png'));
+    };
+
+    loadProjectFile(activeProject.path)
+      .then((res) => {
+        if (cancelled) return;
+        const parsed = JSON.parse(res.manifestJson) as BannerDocument;
+        renderSide(parsed);
+        ensureDocumentFontsLoaded(parsed).then((newlyLoaded) => {
+          if (!cancelled && newlyLoaded) renderSide(parsed);
+        });
+      })
+      .catch(() => {
+        // Keep thumbnail fallback
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProject]);
+
   // Load high-resolution preview when zoom lightbox is open
   useEffect(() => {
     if (!zoomedProject) {
@@ -128,6 +181,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, ZOOM_W, ZOOM_H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.scale(ZOOM_W / doc.width, ZOOM_H / doc.height);
       renderDocumentToCanvas(ctx, doc, {
         includeChecker: false,
@@ -135,7 +190,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
           if (!cancelled) renderHiRes(doc);
         },
       });
-      setZoomPreviewUrl(canvas.toDataURL('image/jpeg', 0.92));
+      setZoomPreviewUrl(canvas.toDataURL('image/png'));
     };
 
     loadProjectFile(zoomedProject.path)
@@ -329,7 +384,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
-                  fontSize: 12,
+                  fontSize: 13,
                   color: 'var(--text-primary)',
                   cursor: projects.length > 0 ? 'pointer' : 'default',
                   userSelect: 'none',
@@ -346,7 +401,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                 <span>{tr('전체 선택', 'Select All')}</span>
               </label>
               {selectedCount > 0 && (
-                <span style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600 }}>
+                <span style={{ fontSize: 12.5, color: 'var(--accent-text)', fontWeight: 600 }}>
                   {tr(`${selectedCount}개 선택됨`, `${selectedCount} selected`)}
                 </span>
               )}
@@ -394,7 +449,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                 borderRadius: 8,
                 border: '1px solid rgba(239, 68, 68, 0.45)',
                 background: 'rgba(239, 68, 68, 0.1)',
-                fontSize: 12,
+                fontSize: 13,
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-primary)' }}>
@@ -442,7 +497,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                 border: '1px solid rgba(239, 68, 68, 0.45)',
                 background: 'rgba(239, 68, 68, 0.08)',
                 color: '#ef4444',
-                fontSize: 12,
+                fontSize: 13,
               }}
             >
               {errorMsg}
@@ -492,14 +547,14 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: 700,
                       color: 'var(--text-muted)',
                     }}
                   >
-                    {shownPreview.thumbnailDataUrl ? (
+                    {sidePreviewUrl || shownPreview.thumbnailDataUrl ? (
                       <img
-                        src={shownPreview.thumbnailDataUrl}
+                        src={sidePreviewUrl || shownPreview.thumbnailDataUrl || undefined}
                         alt={shownPreview.name}
                         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
@@ -545,11 +600,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     >
                       {shownPreview.name}
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                       <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('저장 날짜', 'Saved Date')}</div>
                       <div style={{ fontVariantNumeric: 'tabular-nums' }}>{formatSavedDate(shownPreview.updatedAt, lang)}</div>
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                       <div style={{ fontWeight: 600, marginBottom: 2 }}>{tr('위치 (경로)', 'Location')}</div>
                       <div
                         title={shownPreview.path}
@@ -576,7 +631,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                 padding: 40,
                 textAlign: 'center',
                 color: 'var(--text-muted)',
-                fontSize: 12,
+                fontSize: 13,
               }}
             >
               {tr('저장된 프로젝트가 없습니다.', 'No saved projects.')}
@@ -598,7 +653,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   alignItems: 'center',
                   gap: 10,
                   padding: '8px 12px',
-                  fontSize: 11,
+                  fontSize: 12.5,
                   fontWeight: 600,
                   color: 'var(--text-muted)',
                   borderBottom: '1px solid var(--border)',
@@ -639,7 +694,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                         borderLeft: isActive ? '3px solid var(--accent)' : '3px solid transparent',
                         background: isActive || checked ? 'var(--accent-soft)' : 'transparent',
                         cursor: isRenaming ? 'default' : 'pointer',
-                        fontSize: 12,
+                        fontSize: 13,
                       }}
                     >
                       <input
@@ -663,7 +718,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontSize: 9,
+                          fontSize: 12.5,
                           fontWeight: 700,
                           color: 'var(--text-muted)',
                         }}
@@ -706,7 +761,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                                 border: '1px solid var(--accent)',
                                 background: 'var(--bg-input)',
                                 color: 'var(--text-primary)',
-                                fontSize: 12,
+                                fontSize: 13,
                                 outline: 'none',
                               }}
                             />
@@ -748,7 +803,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       <div
                         title={rp.path}
                         style={{
-                          fontSize: 11,
+                          fontSize: 12.5,
                           color: 'var(--text-muted)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -760,7 +815,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
                       <div
                         style={{
-                          fontSize: 11,
+                          fontSize: 12.5,
                           color: 'var(--text-muted)',
                           whiteSpace: 'nowrap',
                           fontVariantNumeric: 'tabular-nums',
@@ -805,7 +860,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         </div>
 
         <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
             {tr(
               `전체 ${projects.length}개 프로젝트 · 클릭으로 미리보기 · 더블클릭으로 열기`,
               `${projects.length} total project(s) · Click to preview · Double-click to open`
@@ -882,18 +937,18 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                   />
                 ) : (
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                     {tr('미리보기가 없습니다.', 'No preview available.')}
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                 {zoomedProject.path}
               </div>
             </div>
 
             <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
                 {formatSavedDate(zoomedProject.updatedAt, lang)}
               </span>
               <div style={{ display: 'flex', gap: 8 }} onClick={(e) => e.stopPropagation()}>

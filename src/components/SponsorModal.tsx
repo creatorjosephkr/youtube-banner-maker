@@ -38,7 +38,7 @@ export const SponsorModal: React.FC<SponsorModalProps> = ({ onClose }) => {
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'center', lineHeight: 1.5 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', textAlign: 'center', lineHeight: 1.5 }}>
             {tr(
               '아트마루(ArtMaru)가 도움이 되셨다면 따뜻한 커피 한 잔으로 응원해 주세요!',
               'If you enjoy ArtMaru, consider supporting its continued development with a cup of coffee!'
@@ -78,7 +78,7 @@ export const SponsorModal: React.FC<SponsorModalProps> = ({ onClose }) => {
                   style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                 />
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center' }}>
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center' }}>
                 {tr('스마트폰 카메라로 QR 스캔', 'Scan QR code with your phone')}
               </div>
             </div>

@@ -387,7 +387,7 @@ export const ShapeImageMaskModal: React.FC<ShapeImageMaskModalProps> = ({
                 <button
                   type="button"
                   className="btn btn-sm"
-                  style={{ color: 'var(--accent)' }}
+                  style={{ color: 'var(--accent-text)' }}
                   onClick={() => setFill(null)}
                 >
                   <Trash2 size={12} /> {tr('마스크 사진 제거', 'Remove Mask Photo')}
@@ -419,7 +419,7 @@ export const ShapeImageMaskModal: React.FC<ShapeImageMaskModalProps> = ({
                         value={Math.round(fill.scale * 100)}
                         min={20}
                         max={400}
-                        style={{ width: 54, padding: '2px 5px', fontSize: 11 }}
+                        style={{ width: 54, padding: '2px 5px', fontSize: 12.5 }}
                         onCommit={(val) => setFill({ ...fill, scale: val / 100 })}
                       />
                     </div>
@@ -440,7 +440,7 @@ export const ShapeImageMaskModal: React.FC<ShapeImageMaskModalProps> = ({
                           value={Math.round(fill.offsetX * 100)}
                           min={-150}
                           max={150}
-                          style={{ width: 46, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 46, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => setFill({ ...fill, offsetX: val / 100 })}
                         />
                       </div>
@@ -459,7 +459,7 @@ export const ShapeImageMaskModal: React.FC<ShapeImageMaskModalProps> = ({
                           value={Math.round(fill.offsetY * 100)}
                           min={-150}
                           max={150}
-                          style={{ width: 46, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 46, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => setFill({ ...fill, offsetY: val / 100 })}
                         />
                       </div>
@@ -503,7 +503,7 @@ export const ShapeImageMaskModal: React.FC<ShapeImageMaskModalProps> = ({
                           value={Math.round(photoRot)}
                           min={-180}
                           max={180}
-                          style={{ width: 48, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 48, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => setFill({ ...fill, rotation: val })}
                         />
                       </div>
@@ -556,7 +556,7 @@ export const ShapeImageMaskModal: React.FC<ShapeImageMaskModalProps> = ({
                             padding: '5px 4px',
                             flexDirection: 'column',
                             gap: 4,
-                            fontSize: 11,
+                            fontSize: 12.5,
                           }}
                         >
                           <span
@@ -605,7 +605,7 @@ export const ShapeImageMaskModal: React.FC<ShapeImageMaskModalProps> = ({
                           value={adj[key]}
                           min={min}
                           max={max}
-                          style={{ width: 48, padding: '2px 4px', fontSize: 11 }}
+                          style={{ width: 48, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => updateAdj({ [key]: val })}
                         />
                       </div>
@@ -620,7 +620,7 @@ export const ShapeImageMaskModal: React.FC<ShapeImageMaskModalProps> = ({
                   ))}
                 </div>
 
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                   • {tr('사진 위를 드래그해 위치 이동 · 마우스 휠로 확대/축소', 'Drag photo to pan · Mouse wheel to zoom')}
                 </div>
               </>

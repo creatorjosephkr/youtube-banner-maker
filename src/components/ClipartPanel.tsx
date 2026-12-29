@@ -125,7 +125,7 @@ export const ClipartModal: React.FC<ClipartModalProps> = ({
               justifyContent: 'center',
               gap: 6,
               color: 'var(--text-secondary)',
-              fontSize: 11,
+              fontSize: 12.5,
             }}
           >
             <Upload size={13} /> {tr('SVG / PNG 파일을 여기에 끌어다 놓아 사용자 클립아트로 등록할 수 있습니다.', 'Drag & drop SVG / PNG files here to add them to your clipart.')}
@@ -174,7 +174,7 @@ export const ClipartModal: React.FC<ClipartModalProps> = ({
           </div>
 
           {filtered.length === 0 && (
-            <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 28, fontSize: 12 }}>
+            <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 28, fontSize: 13 }}>
               {tr('표시할 클립아트가 없습니다.', 'No clipart to display.')}
             </div>
           )}

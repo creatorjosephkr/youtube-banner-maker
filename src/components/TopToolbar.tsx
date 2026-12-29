@@ -24,6 +24,7 @@ import {
   Settings2,
   Sun,
   Undo2,
+  Youtube,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -59,6 +60,7 @@ interface TopToolbarProps {
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onOpenExport: () => void;
+  onOpenYouTubePublish: () => void;
   onOpenSponsor: () => void;
   onQuitApp: () => void;
 }
@@ -89,6 +91,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onToggleTheme,
   onOpenSettings,
   onOpenExport,
+  onOpenYouTubePublish,
   onOpenSponsor,
   onQuitApp,
 }) => {
@@ -129,13 +132,27 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
       {/* Center: Undo/Redo, Safe Zone, Zoom */}
       <div className="toolbar-group">
-        <button type="button" className="btn btn-sm" onClick={onUndo} disabled={!canUndo} title={tr('실행 취소 (Cmd/Ctrl+Z)', 'Undo (Cmd/Ctrl+Z)')}>
-          <Undo2 size={13} />
-          <span>{tr('취소', 'Undo')}</span>
+        <button
+          type="button"
+          className="btn btn-icon btn-sm"
+          style={{ width: 28, padding: 0 }}
+          onClick={onUndo}
+          disabled={!canUndo}
+          title={tr('실행 취소 (Cmd/Ctrl+Z)', 'Undo (Cmd/Ctrl+Z)')}
+          aria-label={tr('실행 취소', 'Undo')}
+        >
+          <Undo2 size={14} />
         </button>
-        <button type="button" className="btn btn-sm" onClick={onRedo} disabled={!canRedo} title={tr('다시 실행 (Cmd/Ctrl+Shift+Z)', 'Redo (Cmd/Ctrl+Shift+Z)')}>
-          <Redo2 size={13} />
-          <span>{tr('다시', 'Redo')}</span>
+        <button
+          type="button"
+          className="btn btn-icon btn-sm"
+          style={{ width: 28, padding: 0 }}
+          onClick={onRedo}
+          disabled={!canRedo}
+          title={tr('다시 실행 (Cmd/Ctrl+Shift+Z)', 'Redo (Cmd/Ctrl+Shift+Z)')}
+          aria-label={tr('다시 실행', 'Redo')}
+        >
+          <Redo2 size={14} />
         </button>
 
         <div className="toolbar-divider" />
@@ -365,9 +382,33 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           <Maximize size={13} />
           <span>{tr('전체화면보기', 'Fullscreen')}</span>
         </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={onOpenExport}
+          title={`${docName}${dirty ? ' *' : ''} ${tr('배너 이미지 저장', 'Save Banner Image')}`}
+        >
+          <Download size={13} />
+          <span>{tr('배너 이미지 저장', 'Save Banner Image')}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{
+            background: '#dc2626',
+            borderColor: '#dc2626',
+            color: '#ffffff',
+            fontWeight: 600,
+          }}
+          onClick={onOpenYouTubePublish}
+          title={tr('현재 배너를 내 유튜브 채널에 바로 적용', 'Apply this banner directly to your YouTube channel')}
+        >
+          <Youtube size={14} />
+          <span>{tr('내 채널에 등록하기', 'Apply to Channel')}</span>
+        </button>
       </div>
 
-      {/* Right: Language, Theme, Settings, Export */}
+      {/* Right: Language, Theme, Settings */}
       <div className="toolbar-group">
         <button
           type="button"
@@ -397,15 +438,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </button>
         <button
           type="button"
-          className="btn btn-primary btn-sm"
-          onClick={onOpenExport}
-          title={`${docName}${dirty ? ' *' : ''} ${tr('내보내기', 'Export')}`}
-        >
-          <Download size={13} />
-          <span>{tr('내보내기', 'Export')}</span>
-        </button>
-        <button
-          type="button"
           className="btn btn-icon btn-sm"
           style={{ width: 28, color: 'var(--text-primary)' }}
           onClick={onOpenSponsor}
@@ -424,7 +456,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           className="btn btn-sm"
-          style={{ color: 'var(--accent)' }}
+          style={{ color: 'var(--accent-text)' }}
           onClick={onQuitApp}
           title={tr('앱 종료', 'Quit App')}
           aria-label={tr('앱 종료', 'Quit App')}

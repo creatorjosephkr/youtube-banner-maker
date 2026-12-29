@@ -184,7 +184,7 @@ export const FontPickerModal: React.FC<FontPickerModalProps> = ({
 
               <div ref={listRef} style={{ display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto', flex: 1 }}>
                 {filteredEmbedded.length === 0 ? (
-                  <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
+                  <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
                     {allEmbedded.length === 0
                       ? tr(
                           '브라우저 미리보기 모드에서는 내장 Fonts/ 폴더가 연결되지 않습니다. Tauri 데스크톱 앱 실행 시 61종이 자동 로드됩니다.',
@@ -219,8 +219,8 @@ export const FontPickerModal: React.FC<FontPickerModalProps> = ({
                         }}
                       >
                         <div style={{ minWidth: 165 }}>
-                          <div style={{ fontSize: 12, fontWeight: 600 }}>{f.displayName}</div>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          <div style={{ fontSize: 13, fontWeight: 600 }}>{f.displayName}</div>
+                          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                             {getFontCategoryLabel(f.category, lang)} · {f.weightLabel}
                           </div>
                         </div>
@@ -262,8 +262,8 @@ export const FontPickerModal: React.FC<FontPickerModalProps> = ({
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: 12, fontWeight: 600 }}>{g.label}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{getFontCategoryLabel(g.category, lang)} · ko_Kore</div>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>{g.label}</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{getFontCategoryLabel(g.category, lang)} · ko_Kore</div>
                   </div>
                   <button
                     type="button"

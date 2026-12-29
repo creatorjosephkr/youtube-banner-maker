@@ -1,8 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { FolderOpen, Trash2, X } from 'lucide-react';
 import type { AppSettings } from '../types/editor';
-import { deleteOnnxModel, listOnnxModels, pickFolder, type OnnxModelInfo } from '../services/tauriBridge';
+import {
+  deleteOnnxModel,
+  getYouTubeStatus,
+  listOnnxModels,
+  pickFolder,
+  type OnnxModelInfo,
+  type YouTubeConnectionStatus,
+} from '../services/tauriBridge';
 import { useI18n } from '../i18n';
+import { ColorPickerButton } from './PhotoshopColorPicker';
+import { YouTubeConnectPanel } from './YouTubeConnectPanel';
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -20,6 +29,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const { lang, setLang, tr } = useI18n();
   const [models, setModels] = useState<OnnxModelInfo[]>([]);
   const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
+  const [ytStatus, setYtStatus] = useState<YouTubeConnectionStatus | null>(null);
+  const [ytLoading, setYtLoading] = useState(true);
 
   const refreshModels = () => {
     listOnnxModels().then(setModels).catch(() => {});
@@ -27,6 +38,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     refreshModels();
+    getYouTubeStatus()
+      .then(setYtStatus)
+      .catch(() => {})
+      .finally(() => setYtLoading(false));
   }, []);
 
   const handleDeleteModel = async (id: OnnxModelInfo['id']) => {
@@ -60,7 +75,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        <div className="modal-body" style={{ padding: 14, overflowY: 'visible' }}>
+        <div className="modal-body" style={{ padding: 14, overflowY: 'auto' }}>
           <div className="settings-grid-2">
             {/* Column 1: 외관 & 테마, 프로젝트 관리, 저장 기본값 */}
             <div className="settings-col">
@@ -105,8 +120,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
                 <div className="field-row">
+                  <span className="field-label">{tr('캔버스 기본 색', 'Default Canvas Color')}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <ColorPickerButton
+                      color={settings.defaultCanvasColor ?? '#FFFFFF'}
+                      onChange={(color) => onChange({ ...settings, defaultCanvasColor: color })}
+                      favorites={settings.favoriteColors}
+                      onAddFavorite={(c) => {
+                        if (!settings.favoriteColors.includes(c)) {
+                          onChange({ ...settings, favoriteColors: [...settings.favoriteColors, c] });
+                        }
+                      }}
+                      onRemoveFavorite={(c) =>
+                        onChange({
+                          ...settings,
+                          favoriteColors: settings.favoriteColors.filter((f) => f !== c),
+                        })
+                      }
+                      supportsAlpha={false}
+                      title={tr('캔버스 기본 색 선택', 'Pick Default Canvas Color')}
+                    />
+                    {(settings.defaultCanvasColor ?? '#FFFFFF').toUpperCase() !== '#FFFFFF' && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: '0 8px' }}
+                        onClick={() => onChange({ ...settings, defaultCanvasColor: '#FFFFFF' })}
+                        title={tr('흰색으로 초기화', 'Reset to White')}
+                      >
+                        {tr('초기화', 'Reset')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="field-row">
                   <span className="field-label">{tr('UI 폰트', 'UI Font')}</span>
-                  <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                     Noto Sans Korean ({tr('최소 11px', 'min 11px')})
                   </span>
                 </div>
@@ -181,8 +230,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            {/* Column 2: 배경 제거 API, 설치된 AI 모델 관리 */}
+            {/* Column 2: 유튜브 채널 연결 설정, 배경 제거 API, 설치된 AI 모델 관리 */}
             <div className="settings-col">
+              <div className="panel-card" style={{ padding: 12, gap: 8 }}>
+                <div className="panel-card-title">
+                  <span>{tr('유튜브 채널 연결 설정', 'YouTube Channel Connection')}</span>
+                </div>
+                <YouTubeConnectPanel
+                  status={ytStatus}
+                  loadingStatus={ytLoading}
+                  compact
+                  onStatusChange={setYtStatus}
+                />
+              </div>
+
               <div className="panel-card" style={{ padding: 12, gap: 8 }}>
                 <div className="panel-card-title">{tr('배경 제거 API (RemBG.com)', 'Background Removal API (RemBG.com)')}</div>
                 <div className="field-label">{tr('RemBG API Key', 'RemBG API Key')}</div>
@@ -201,7 +262,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                   placeholder={tr('x-api-key 값을 입력하세요 (rembg.com/ko/api-usage)', 'Enter x-api-key (rembg.com/ko/api-usage)')}
                 />
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                   {tr('입력 시 배경 제거 창에서 RemBG API 엔진을 사용할 수 있습니다.', 'Enables the RemBG API engine in the Remove Background dialog.')}
                 </div>
               </div>
@@ -209,7 +270,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="panel-card" style={{ padding: 12, gap: 8 }}>
                 <div className="panel-card-title">{tr('설치된 AI 모델 관리 (ONNX)', 'Installed AI Models (ONNX)')}</div>
                 {models.length === 0 ? (
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '6px 0' }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: '6px 0' }}>
                     {tr('확인할 모델 정보가 없습니다.', 'No model information available.')}
                   </div>
                 ) : (
@@ -222,7 +283,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: 8,
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           padding: '5px 0',
                           borderBottom: idx < models.length - 1 ? '1px solid var(--border)' : 'none',
                         }}
@@ -231,7 +292,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <span style={{ color: m.installed ? 'var(--text-primary)' : 'var(--text-muted)' }}>
                             {m.label}
                           </span>
-                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                             {m.installed ? formatSizeMb(m.sizeBytes) : tr('미설치', 'Not installed')}
                           </span>
                         </div>
@@ -239,7 +300,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <button
                             type="button"
                             className="btn btn-sm"
-                            style={{ color: '#f87171', padding: '0 8px', height: 24, fontSize: 11 }}
+                            style={{ color: '#f87171', padding: '0 8px', height: 24, fontSize: 12.5 }}
                             disabled={deletingModelId === m.id}
                             onClick={() => handleDeleteModel(m.id)}
                           >
@@ -256,7 +317,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
             <strong style={{ color: 'var(--text-secondary)' }}>{tr('아트마루 (ArtMaru) v1.0.0', 'ArtMaru v1.0.0')}</strong>
             {' · '}
             {platformInfo.os} ({platformInfo.arch})

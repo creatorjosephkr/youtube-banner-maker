@@ -1115,7 +1115,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                     key={m.id}
                     type="button"
                     className={`btn btn-sm ${previewBgMode === m.id ? 'btn-active' : ''}`}
-                    style={{ padding: '0 10px', fontSize: 11 }}
+                    style={{ padding: '0 10px', fontSize: 12.5 }}
                     onClick={() => setPreviewBgMode(m.id)}
                   >
                     {m.label}
@@ -1123,7 +1123,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                 ))}
               </div>
               {previewBgMode === 'solid' && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-secondary)' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)' }}>
                   <input
                     type="color"
                     value={previewSolidColor}
@@ -1134,7 +1134,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                 </label>
               )}
               {previewBgMode === 'image' && (
-                <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                   {tr('이미지 출처: 픽사베이(Pixabay)', 'Image source: Pixabay')}
                 </span>
               )}
@@ -1160,7 +1160,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                 <button
                   type="button"
                   className="btn btn-sm"
-                  style={{ height: 24, padding: '0 6px', fontSize: 10.5, minWidth: 44 }}
+                  style={{ height: 24, padding: '0 6px', fontSize: 12.5, minWidth: 44 }}
                   onClick={() => {
                     setZoom(1);
                     setPan({ x: 0, y: 0 });
@@ -1298,7 +1298,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                     <Loader2 size={14} className="spin" />
                     <span>{tr('AI 모델이 배경을 분석 중입니다…', 'AI model is analyzing the background…')}</span>
                   </div>
-                  <div style={{ fontSize: 11, color: 'rgba(226, 232, 240, 0.8)' }}>
+                  <div style={{ fontSize: 12.5, color: 'rgba(226, 232, 240, 0.8)' }}>
                     {tr('모델과 시스템 성능에 따라 잠시 시간이 걸릴 수 있습니다', 'This may take a moment depending on model and system specs')}
                   </div>
                   <div
@@ -1394,7 +1394,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   borderRadius: 6,
                   background: 'rgba(15, 18, 24, 0.82)',
                   color: '#ffffff',
-                  fontSize: 11,
+                  fontSize: 12.5,
                   pointerEvents: 'none',
                   zIndex: 10,
                 }}
@@ -1416,7 +1416,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   border: '1px solid rgba(255,255,255,0.2)',
                   padding: '0 8px',
                   height: 24,
-                  fontSize: 11,
+                  fontSize: 12.5,
                   zIndex: 10,
                 }}
                 onClick={(e) => {
@@ -1435,7 +1435,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
           {/* Right controls */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
             {backendInfo && (
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                 {translateBackendMessage(backendInfo.message, lang)}
               </div>
             )}
@@ -1446,7 +1446,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                 <button
                   type="button"
                   className={`btn btn-sm ${removeMethod === 'ai' ? 'btn-active' : ''}`}
-                  style={{ fontSize: 11, padding: '5px 6px' }}
+                  style={{ fontSize: 12.5, padding: '5px 6px' }}
                   onClick={() => {
                     setRemoveMethod('ai');
                     setChromaActive(false);
@@ -1458,7 +1458,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                 <button
                   type="button"
                   className={`btn btn-sm ${removeMethod === 'color' ? 'btn-active' : ''}`}
-                  style={{ fontSize: 11, padding: '5px 6px' }}
+                  style={{ fontSize: 12.5, padding: '5px 6px' }}
                   onClick={() => {
                     if (removeMethod !== 'color' || !chromaActive) {
                       pushModalHistory();
@@ -1478,7 +1478,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   <button
                     type="button"
                     className={`btn btn-sm ${aiEngine === 'apple-vision' ? 'btn-active' : ''}`}
-                    style={{ fontSize: 10, padding: '4px 4px' }}
+                    style={{ fontSize: 12.5, padding: '4px 4px' }}
                     disabled={!hasVision}
                     onClick={() => {
                       setAiEngine('apple-vision');
@@ -1493,7 +1493,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   <button
                     type="button"
                     className={`btn btn-sm ${aiEngine === 'onnx-local' ? 'btn-active' : ''}`}
-                    style={{ fontSize: 10, padding: '4px 4px', opacity: hasOnnx ? 1 : 0.5 }}
+                    style={{ fontSize: 12.5, padding: '4px 4px', opacity: hasOnnx ? 1 : 0.5 }}
                     disabled={!hasOnnx}
                     onClick={() => {
                       setAiEngine('onnx-local');
@@ -1512,7 +1512,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   <button
                     type="button"
                     className={`btn btn-sm ${aiEngine === 'rembg-api' ? 'btn-active' : ''}`}
-                    style={{ fontSize: 10, padding: '4px 4px', opacity: hasRembgApi ? 1 : 0.5 }}
+                    style={{ fontSize: 12.5, padding: '4px 4px', opacity: hasRembgApi ? 1 : 0.5 }}
                     onClick={() => {
                       if (!hasRembgApi) {
                         setShowApiKeyPrompt(true);
@@ -1534,10 +1534,10 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                 </div>
                 {aiEngine === 'rembg-api' && (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{tr('대상 유형', 'Subject Type')}</span>
+                    <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{tr('대상 유형', 'Subject Type')}</span>
                     <select
                       className="input"
-                      style={{ width: 130, height: 26, fontSize: 11, padding: '0 6px' }}
+                      style={{ width: 130, height: 26, fontSize: 12.5, padding: '0 6px' }}
                       value={rembgType}
                       onChange={(e) => setRembgType(e.target.value as 'auto' | 'person' | 'product' | 'car' | 'animal')}
                     >
@@ -1555,7 +1555,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                       <button
                         type="button"
                         className={`btn btn-sm ${onnxQuality === 'fast' ? 'btn-active' : ''}`}
-                        style={{ fontSize: 10, padding: '4px 3px' }}
+                        style={{ fontSize: 12.5, padding: '4px 3px' }}
                         onClick={() => {
                           setOnnxQuality('fast');
                           setAnalysis(null);
@@ -1567,7 +1567,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                       <button
                         type="button"
                         className={`btn btn-sm ${onnxQuality === 'fp32' ? 'btn-active' : ''}`}
-                        style={{ fontSize: 10, padding: '4px 3px' }}
+                        style={{ fontSize: 12.5, padding: '4px 3px' }}
                         onClick={() => {
                           setOnnxQuality('fp32');
                           setAnalysis(null);
@@ -1579,7 +1579,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                       <button
                         type="button"
                         className={`btn btn-sm ${onnxQuality === 'u2net' ? 'btn-active' : ''}`}
-                        style={{ fontSize: 10, padding: '4px 3px' }}
+                        style={{ fontSize: 12.5, padding: '4px 3px' }}
                         onClick={() => {
                           setOnnxQuality('u2net');
                           setAnalysis(null);
@@ -1591,7 +1591,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                       <button
                         type="button"
                         className={`btn btn-sm ${onnxQuality === 'birefnet' ? 'btn-active' : ''}`}
-                        style={{ fontSize: 10, padding: '4px 3px' }}
+                        style={{ fontSize: 12.5, padding: '4px 3px' }}
                         onClick={() => {
                           if (onnxQuality !== 'birefnet') {
                             setShowBirefnetNotice(true);
@@ -1605,7 +1605,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                       <button
                         type="button"
                         className="btn btn-sm"
-                        style={{ width: '100%', fontSize: 11 }}
+                        style={{ width: '100%', fontSize: 12.5 }}
                         disabled={downloadingOnnx}
                         onClick={async () => {
                           setDownloadingOnnx(true);
@@ -1657,7 +1657,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   <button
                     type="button"
                     className="btn btn-sm"
-                    style={{ marginTop: 6, width: '100%', fontSize: 11 }}
+                    style={{ marginTop: 6, width: '100%', fontSize: 12.5 }}
                     disabled={downloadingOnnx}
                     onClick={async () => {
                       setDownloadingOnnx(true);
@@ -1905,7 +1905,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   <X size={14} />
                 </button>
               </div>
-              <div className="modal-body" style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              <div className="modal-body" style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 {tr(
                   'RemBG API를 사용하려면 환경 설정에서 RemBG API Key를 입력해야 합니다. 지금 설정 화면으로 이동하시겠습니까?',
                   'To use the RemBG API, please enter your RemBG API Key in Settings. Would you like to open Settings now?'
@@ -1957,7 +1957,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   <X size={14} />
                 </button>
               </div>
-              <div className="modal-body" style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              <div className="modal-body" style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 {tr(
                   'BiRefNet 모델은 로컬 CPU에서 연산량이 많아 시스템 성능에 따라 배경 제거에 시간이 오래 걸릴 수 있습니다. 계속 사용하시겠습니까?',
                   'BiRefNet is compute-intensive on local CPU and may take a long time depending on your system specs. Do you want to continue?'

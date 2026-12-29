@@ -224,7 +224,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                   key={m.id}
                   type="button"
                   className={`btn btn-sm ${bgMode === m.id ? 'btn-active' : ''}`}
-                  style={{ padding: '0 4px', fontSize: 11 }}
+                  style={{ padding: '0 4px', fontSize: 12.5 }}
                   onClick={() => setBgMode(m.id)}
                 >
                   {m.label}
@@ -333,7 +333,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                     border: '1px solid rgba(255,255,255,0.2)',
                     padding: '0 8px',
                     height: 24,
-                    fontSize: 11,
+                    fontSize: 12.5,
                   }}
                   onClick={() => pickRandomImage(randomImageKey)}
                   title={tr('다른 이미지 보기', 'Change random image')}
@@ -345,7 +345,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
             </div>
 
             {bgMode === 'solid' && (
-              <div className="field-row" style={{ fontSize: 11 }}>
+              <div className="field-row" style={{ fontSize: 12.5 }}>
                 <span className="field-label">{tr('미리보기 배경색', 'Preview BG')}</span>
                 <ColorPickerButton
                   color={solidBgColor}
@@ -358,12 +358,12 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
             )}
 
             {bgMode === 'image' && (
-              <div style={{ fontSize: 10, color: 'var(--text-muted)', textAlign: 'right' }}>
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'right' }}>
                 {tr('이미지 출처: 픽사베이(Pixabay)', 'Image source: Pixabay')}
               </div>
             )}
 
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
               {Math.round(width)} × {Math.round(height)} px
             </div>
           </div>
@@ -466,7 +466,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                         className="input"
                         value={fillColor.toUpperCase()}
                         onChange={(e) => setFillColor(e.target.value)}
-                        style={{ width: 78, padding: '2px 6px', fontSize: 11, fontFamily: 'var(--font-mono)' }}
+                        style={{ width: 78, padding: '2px 6px', fontSize: 12.5, fontFamily: 'var(--font-mono)' }}
                         aria-label={tr('채우기 색 코드', 'Fill color hex')}
                       />
                     </div>
@@ -484,7 +484,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                       value={fillOpacity}
                       min={0}
                       max={100}
-                      style={{ width: '100%', padding: '2px 4px', fontSize: 11 }}
+                      style={{ width: '100%', padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={setFillOpacity}
                     />
                   </div>
@@ -541,7 +541,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                           if (strokeWidth <= 0) setStrokeWidth(1);
                         }
                       }}
-                      style={{ width: 78, padding: '2px 6px', fontSize: 11, fontFamily: 'var(--font-mono)' }}
+                      style={{ width: 78, padding: '2px 6px', fontSize: 12.5, fontFamily: 'var(--font-mono)' }}
                       aria-label={tr('선 색 코드', 'Stroke color hex')}
                     />
                   </div>
@@ -563,7 +563,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                     value={strokeWidth}
                     min={1}
                     max={40}
-                    style={{ width: '100%', padding: '2px 4px', fontSize: 11 }}
+                    style={{ width: '100%', padding: '2px 4px', fontSize: 12.5 }}
                     onCommit={(val) => {
                       setStrokeWidth(val);
                       if (!strokeEnabled) setStrokeEnabled(true);
@@ -585,7 +585,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                         key={pos.id}
                         type="button"
                         className={`btn btn-sm ${strokeAlign === pos.id ? 'btn-active' : ''}`}
-                        style={{ padding: '0 4px', fontSize: 11, height: 24 }}
+                        style={{ padding: '0 4px', fontSize: 12.5, height: 24 }}
                         onClick={() => {
                           setStrokeAlign(pos.id);
                           if (!strokeEnabled) {
@@ -616,7 +616,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                     value={strokeOpacity}
                     min={0}
                     max={100}
-                    style={{ width: '100%', padding: '2px 4px', fontSize: 11 }}
+                    style={{ width: '100%', padding: '2px 4px', fontSize: 12.5 }}
                     onCommit={(val) => {
                       setStrokeOpacity(val);
                       if (!strokeEnabled) setStrokeEnabled(true);
@@ -639,7 +639,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
                     value={cornerRadius}
                     min={0}
                     max={200}
-                    style={{ width: '100%', padding: '2px 4px', fontSize: 11 }}
+                    style={{ width: '100%', padding: '2px 4px', fontSize: 12.5 }}
                     onCommit={setCornerRadius}
                   />
                 </div>

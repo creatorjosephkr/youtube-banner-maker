@@ -243,6 +243,7 @@ export interface TextStyleConfig {
   strokeEnabled: boolean;
   strokeColor: string;
   strokeWidth: number;
+  strokeOpacity?: number; // 0..1
   shadowEnabled: boolean;
   shadowMode?: 'directional' | 'ambient';
   shadowColor: string;
@@ -417,6 +418,7 @@ export interface AppSettings {
   theme: 'light' | 'dark';
   language?: AppLanguage;
   defaultProjectFolder: string;
+  defaultCanvasColor?: string;
   autoSaveEnabled: boolean;
   autoSaveIntervalSec: number;
   favoriteColors: string[];

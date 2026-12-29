@@ -8,13 +8,24 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { UserGuideApp } from './guide/UserGuideApp';
+import { YouTubeConnectGuideApp } from './guide/YouTubeConnectGuideApp';
+import { initDraggableModals } from './utils/modalDrag';
 
-const isGuideView =
-  typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('view') === 'guide';
+initDraggableModals();
+
+const viewParam =
+  typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('view')
+    : null;
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    {isGuideView ? <UserGuideApp /> : <App />}
+    {viewParam === 'guide' ? (
+      <UserGuideApp />
+    ) : viewParam === 'youtube-guide' ? (
+      <YouTubeConnectGuideApp />
+    ) : (
+      <App />
+    )}
   </React.StrictMode>
 );

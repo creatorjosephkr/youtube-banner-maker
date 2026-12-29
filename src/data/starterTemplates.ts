@@ -195,13 +195,13 @@ const circleLayer = (
   },
 });
 
-export function createBlankBanner(name = '새 유튜브 배너'): BannerDocument {
+export function createBlankBanner(name = '새 유튜브 배너', bgColor = '#FFFFFF'): BannerDocument {
   return {
     version: 1,
     name,
     width: CANVAS_WIDTH,
     height: CANVAS_HEIGHT,
-    background: { mode: 'solid', color1: '#18181D', color2: '#18181D', gradientAngle: 135 },
+    background: { mode: 'solid', color1: bgColor, color2: bgColor, gradientAngle: 135 },
     layers: [],
     updatedAt: new Date().toISOString(),
   };
