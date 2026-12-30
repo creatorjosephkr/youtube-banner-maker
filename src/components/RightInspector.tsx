@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -26,6 +26,7 @@ import {
 import { BUILTIN_TEXT_PRESETS } from '../data/defaultPresets';
 import { TYPOGRAPHY_PRESETS, getAllTypographyPresetFontFamilies } from '../data/typographyPresets';
 import { ARROW_STAMPS } from '../data/arrowStamps';
+import { BRUSH_STYLES, drawBrushStroke } from '../utils/brush';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -34,8 +35,10 @@ import {
   type ArrowEndStyle,
   type ArrowStartStyle,
   type BannerDocument,
+  type BrushStyle,
   type CanvasLayer,
   type GradientEditTarget,
+  type LineStyle,
   type ShapeImageAdjustments,
   type TextPreset,
   type TextStrokeItem,
@@ -71,7 +74,8 @@ interface RightInspectorProps {
   brushColor: string;
   brushSize: number;
   brushSoftness: number;
-  onChangeBrush: (patch: { color?: string; size?: number; softness?: number }) => void;
+  brushStyle: BrushStyle;
+  onChangeBrush: (patch: { color?: string; size?: number; softness?: number; style?: BrushStyle }) => void;
   arrowDefaults: {
     strokeColor: string;
     strokeWidth: number;
@@ -140,6 +144,88 @@ interface RightInspectorProps {
   onActivateRainbowStops?: (layerId: string, target: GradientEditTarget) => void;
 }
 
+const BrushPreviewCanvas: React.FC<{ style: BrushStyle; active: boolean }> = ({ style, active }) => {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = 72;
+    const h = 24;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const color = active
+      ? getComputedStyle(document.documentElement).getPropertyValue('--accent-text').trim() || '#FFFFFF'
+      : getComputedStyle(document.documentElement).getPropertyValue('--text-primary').trim() || '#E2E8F0';
+    const pts = [
+      { x: 7, y: 15 },
+      { x: 22, y: 7 },
+      { x: 38, y: 17 },
+      { x: 52, y: 8 },
+      { x: 65, y: 14 },
+    ];
+    drawBrushStroke(ctx, pts, {
+      style,
+      strokeWidth: style === 'dotted' ? 5.5 : style === 'scatter' ? 4.5 : style === 'airbrush' ? 6 : 6.5,
+      softness: style === 'airbrush' ? 0.55 : style === 'round' ? 0.1 : 0.08,
+      paint: color,
+    });
+  }, [style, active]);
+  return <canvas ref={ref} style={{ width: 72, height: 24, display: 'block' }} />;
+};
+
+const BrushStyleGrid: React.FC<{
+  value: BrushStyle;
+  onChange: (style: BrushStyle) => void;
+  tr: (ko: string, en: string) => string;
+}> = ({ value, onChange, tr }) => (
+  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+    <span className="field-label">{tr('붓 형태', 'Brush Style')}</span>
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+        gap: 5,
+      }}
+    >
+      {BRUSH_STYLES.map((item) => {
+        const active = value === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onChange(item.id)}
+            title={tr(item.labelKo, item.labelEn)}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 2,
+              padding: '5px 3px 4px',
+              borderRadius: 6,
+              border: active ? '1px solid var(--accent)' : '1px solid var(--border)',
+              background: active ? 'var(--accent-soft, rgba(59,130,246,0.16))' : 'var(--bg-input)',
+              color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
+              cursor: 'pointer',
+              transition: 'all 0.12s ease',
+            }}
+          >
+            <BrushPreviewCanvas style={item.id} active={active} />
+            <span style={{ fontSize: 10.5, fontWeight: active ? 600 : 500, lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+              {tr(item.labelKo, item.labelEn)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
+
 export const RightInspector: React.FC<RightInspectorProps> = ({
   tab,
   onChangeTab,
@@ -148,6 +234,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   brushColor,
   brushSize,
   brushSoftness,
+  brushStyle,
   onChangeBrush,
   arrowDefaults,
   onChangeArrowDefaults,
@@ -273,6 +360,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             {activeTool === 'brush' && (
               <div className="panel-card">
                 <div className="panel-card-title">{tr('붓 도구 설정', 'Brush Settings')}</div>
+                <BrushStyleGrid value={brushStyle} onChange={(s) => onChangeBrush({ style: s })} tr={tr} />
                 <div className="field-row">
                   <span className="field-label">{tr('색상', 'Color')}</span>
                   <ColorPickerButton
@@ -289,12 +377,11 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <EditableNumberInput
                       value={brushSize}
                       min={1}
-                      max={120}
                       style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) => onChangeBrush({ size: val })}
                     />
                   </div>
-                  <input type="range" min={1} max={120} value={brushSize} onChange={(e) => onChangeBrush({ size: Number(e.target.value) })} />
+                  <input type="range" min={1} max={120} value={Math.min(120, brushSize)} onChange={(e) => onChangeBrush({ size: Number(e.target.value) })} />
                 </div>
                 {activeTool === 'brush' && (
                   <div className="slider-row">
@@ -338,7 +425,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <EditableNumberInput
                       value={arrowDefaults.strokeWidth}
                       min={1}
-                      max={40}
                       style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                       onCommit={(val) => onChangeArrowDefaults({ strokeWidth: val })}
                     />
@@ -347,7 +433,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     type="range"
                     min={1}
                     max={40}
-                    value={arrowDefaults.strokeWidth}
+                    value={Math.min(40, arrowDefaults.strokeWidth)}
                     onChange={(e) => onChangeArrowDefaults({ strokeWidth: Number(e.target.value) })}
                   />
                 </div>
@@ -363,18 +449,23 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <span className="field-label">{tr('시작 모양', 'Start Cap')}</span>
                   <select
                     className="select"
+                    style={{ width: 140 }}
                     value={arrowDefaults.arrowStart}
                     onChange={(e) => onChangeArrowDefaults({ arrowStart: e.target.value as ArrowStartStyle })}
                   >
                     <option value="butt">{tr('직각', 'Flat')}</option>
                     <option value="round">{tr('라운드', 'Round')}</option>
                     <option value="dot">{tr('둥근 점', 'Dot')}</option>
+                    <option value="triangle">{tr('삼각 화살촉', 'Triangle')}</option>
+                    <option value="open">{tr('열린 화살촉', 'Open')}</option>
+                    <option value="diamond">{tr('다이아몬드', 'Diamond')}</option>
                   </select>
                 </div>
                 <div className="field-row">
                   <span className="field-label">{tr('끝 화살촉', 'End Head')}</span>
                   <select
                     className="select"
+                    style={{ width: 140 }}
                     value={arrowDefaults.arrowEnd}
                     onChange={(e) => onChangeArrowDefaults({ arrowEnd: e.target.value as ArrowEndStyle })}
                   >
@@ -705,7 +796,35 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             {layer?.type === 'shape' && (
               <div className="panel-card">
                 <div className="panel-card-title">{tr('도형 스타일', 'Shape Style')} ({layer.props.kind})</div>
-                {(layer.props.kind === 'rectangle' || layer.props.kind === 'ellipse') && (
+                {layer.props.kind === 'brush' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 6, marginBottom: 4, borderBottom: '1px solid var(--border)' }}>
+                    <BrushStyleGrid
+                      value={layer.props.brushStyle ?? 'round'}
+                      onChange={(s) => onUpdateLayer(layer.id, { props: { ...layer.props, brushStyle: s } }, true)}
+                      tr={tr}
+                    />
+                    <div className="slider-row">
+                      <div className="slider-header">
+                        <span>{tr('부드러움', 'Softness')}</span>
+                        <EditableNumberInput
+                          value={Math.round((layer.props.brushSoftness ?? 0.35) * 100)}
+                          min={0}
+                          max={100}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                          onCommit={(val) => onUpdateLayer(layer.id, { props: { ...layer.props, brushSoftness: val / 100 } }, true)}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round((layer.props.brushSoftness ?? 0.35) * 100)}
+                        onChange={(e) => onUpdateLayer(layer.id, { props: { ...layer.props, brushSoftness: Number(e.target.value) / 100 } })}
+                      />
+                    </div>
+                  </div>
+                )}
+                {(layer.props.kind === 'rectangle' || layer.props.kind === 'ellipse' || layer.props.kind === 'triangle' || layer.props.kind === 'star') && (
                   <>
                     <div
                       style={{
@@ -847,6 +966,374 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         />
                       </div>
                     )}
+                    {layer.props.kind === 'ellipse' && (() => {
+                      const arcStart = layer.props.arcStartAngle ?? 0;
+                      const arcSweep = layer.props.arcSweepAngle ?? 360;
+                      const arcInner = layer.props.arcInnerRatio ?? 0;
+                      const arcRadius = layer.props.cornerRadius ?? 0;
+                      const arcCx = layer.props.centerOffsetX ?? 0;
+                      const arcCy = layer.props.centerOffsetY ?? 0;
+                      const isModified =
+                        arcStart !== 0 ||
+                        arcSweep !== 360 ||
+                        arcInner !== 0 ||
+                        arcRadius !== 0 ||
+                        arcCx !== 0 ||
+                        arcCy !== 0;
+                      return (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                            paddingTop: 6,
+                            marginTop: 4,
+                            borderTop: '1px solid var(--border)',
+                          }}
+                        >
+                          <div className="field-row">
+                            <span className="panel-card-title" style={{ margin: 0 }}>{tr('아크 설정', 'Arc Settings')}</span>
+                            {isModified && (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+                                onClick={() =>
+                                  onUpdateLayer(
+                                    layer.id,
+                                    {
+                                      props: {
+                                        ...layer.props,
+                                        arcStartAngle: 0,
+                                        arcSweepAngle: 360,
+                                        arcInnerRatio: 0,
+                                        cornerRadius: 0,
+                                        centerOffsetX: 0,
+                                        centerOffsetY: 0,
+                                      },
+                                    },
+                                    true
+                                  )
+                                }
+                              >
+                                <RotateCcw size={11} /> {tr('초기화', 'Reset')}
+                              </button>
+                            )}
+                          </div>
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('시작 각도', 'Start Angle')}</span>
+                              <EditableNumberInput
+                                value={arcStart}
+                                min={0}
+                                max={360}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                onCommit={(val) =>
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, arcStartAngle: Math.max(0, Math.min(360, val)) } }, true)
+                                }
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={360}
+                              value={arcStart}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, arcStartAngle: Number(e.target.value) } })
+                              }
+                            />
+                          </div>
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('각도 범위', 'Sweep Angle')}</span>
+                              <EditableNumberInput
+                                value={arcSweep}
+                                min={1}
+                                max={360}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                onCommit={(val) =>
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, arcSweepAngle: Math.max(1, Math.min(360, val)) } }, true)
+                                }
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={1}
+                              max={360}
+                              value={arcSweep}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, arcSweepAngle: Number(e.target.value) } })
+                              }
+                            />
+                          </div>
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('안쪽 비율 (도넛)', 'Inner Ratio')}</span>
+                              <EditableNumberInput
+                                value={Math.round(arcInner * 100)}
+                                min={0}
+                                max={95}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                onCommit={(val) =>
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, arcInnerRatio: Math.max(0, Math.min(0.95, val / 100)) } }, true)
+                                }
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={95}
+                              value={Math.round(arcInner * 100)}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, arcInnerRatio: Number(e.target.value) / 100 } })
+                              }
+                            />
+                          </div>
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('꼭지점 라운드', 'Corner Radius')}</span>
+                              <EditableNumberInput
+                                value={arcRadius}
+                                min={0}
+                                max={200}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                onCommit={(val) =>
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, cornerRadius: Math.max(0, Math.min(200, val)) } }, true)
+                                }
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={200}
+                              value={arcRadius}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, cornerRadius: Number(e.target.value) } })
+                              }
+                            />
+                          </div>
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('중심 X', 'Center X')}</span>
+                              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                {Math.round(arcCx * 100)}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-80}
+                              max={80}
+                              value={Math.round(arcCx * 100)}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, centerOffsetX: Number(e.target.value) / 100 } })
+                              }
+                            />
+                          </div>
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('중심 Y', 'Center Y')}</span>
+                              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                {Math.round(arcCy * 100)}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-80}
+                              max={80}
+                              value={Math.round(arcCy * 100)}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, centerOffsetY: Number(e.target.value) / 100 } })
+                              }
+                            />
+                          </div>
+                        </div>
+                      );
+                    })()}
+                    {(layer.props.kind === 'triangle' || layer.props.kind === 'star') && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                          paddingTop: 6,
+                          marginTop: 4,
+                          borderTop: '1px solid var(--border)',
+                        }}
+                      >
+                        <div className="panel-card-title">
+                          {layer.props.kind === 'star' ? tr('별 형태 설정', 'Star Settings') : tr('다각형 형태 설정', 'Polygon Settings')}
+                        </div>
+                        <div className="slider-row">
+                          <div className="slider-header">
+                            <span>{tr('꼭지점 수', 'Vertices')}</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ width: 22, height: 22, padding: 0, fontSize: 13 }}
+                                onClick={() => {
+                                  const cur = layer.props.sides ?? (layer.props.kind === 'star' ? 5 : 3);
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, sides: Math.max(3, cur - 1) } }, true);
+                                }}
+                              >
+                                −
+                              </button>
+                              <EditableNumberInput
+                                value={layer.props.sides ?? (layer.props.kind === 'star' ? 5 : 3)}
+                                min={3}
+                                max={24}
+                                style={{ width: 44, padding: '2px 4px', fontSize: 12.5, textAlign: 'center' }}
+                                onCommit={(val) =>
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, sides: Math.max(3, Math.min(24, Math.round(val))) } }, true)
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ width: 22, height: 22, padding: 0, fontSize: 13 }}
+                                onClick={() => {
+                                  const cur = layer.props.sides ?? (layer.props.kind === 'star' ? 5 : 3);
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, sides: Math.min(24, cur + 1) } }, true);
+                                }}
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min={3}
+                            max={24}
+                            value={layer.props.sides ?? (layer.props.kind === 'star' ? 5 : 3)}
+                            onChange={(e) =>
+                              onUpdateLayer(layer.id, { props: { ...layer.props, sides: Number(e.target.value) } })
+                            }
+                          />
+                        </div>
+                        {layer.props.kind === 'star' && (
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('안쪽 비율', 'Inner Ratio')}</span>
+                              <EditableNumberInput
+                                value={Math.round((layer.props.starInnerRatio ?? 0.45) * 100)}
+                                min={10}
+                                max={95}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                onCommit={(val) =>
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, starInnerRatio: val / 100 } }, true)
+                                }
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={10}
+                              max={95}
+                              value={Math.round((layer.props.starInnerRatio ?? 0.45) * 100)}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, starInnerRatio: Number(e.target.value) / 100 } })
+                              }
+                            />
+                          </div>
+                        )}
+                        <div className="slider-row">
+                          <div className="slider-header">
+                            <span>{tr('꼭지점 라운드', 'Outer Tip Round')}</span>
+                            <EditableNumberInput
+                              value={layer.props.cornerRadius}
+                              min={0}
+                              max={200}
+                              style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                              onCommit={(val) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, cornerRadius: val } }, true)
+                              }
+                            />
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={200}
+                            value={layer.props.cornerRadius}
+                            onChange={(e) =>
+                              onUpdateLayer(layer.id, { props: { ...layer.props, cornerRadius: Number(e.target.value) } })
+                            }
+                          />
+                        </div>
+                        {layer.props.kind === 'star' && (
+                          <div className="slider-row">
+                            <div className="slider-header">
+                              <span>{tr('안쪽 연결점 라운드', 'Inner Valley Round')}</span>
+                              <EditableNumberInput
+                                value={layer.props.starInnerRadius ?? 0}
+                                min={0}
+                                max={200}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                onCommit={(val) =>
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, starInnerRadius: val } }, true)
+                                }
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={200}
+                              value={layer.props.starInnerRadius ?? 0}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, starInnerRadius: Number(e.target.value) } })
+                              }
+                            />
+                          </div>
+                        )}
+                        <div className="field-row" style={{ marginTop: 2 }}>
+                          <span className="field-label">{tr('중심점 이동 (왜곡)', 'Center Shift')}</span>
+                          {((layer.props.centerOffsetX ?? 0) !== 0 || (layer.props.centerOffsetY ?? 0) !== 0) && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+                              onClick={() =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, centerOffsetX: 0, centerOffsetY: 0 } }, true)
+                              }
+                            >
+                              <RotateCcw size={11} /> {tr('초기화', 'Reset')}
+                            </button>
+                          )}
+                        </div>
+                        <div className="slider-row">
+                          <div className="slider-header">
+                            <span>{tr('중심 X', 'Center X')}</span>
+                            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              {Math.round((layer.props.centerOffsetX ?? 0) * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-80}
+                            max={80}
+                            value={Math.round((layer.props.centerOffsetX ?? 0) * 100)}
+                            onChange={(e) =>
+                              onUpdateLayer(layer.id, { props: { ...layer.props, centerOffsetX: Number(e.target.value) / 100 } })
+                            }
+                          />
+                        </div>
+                        <div className="slider-row">
+                          <div className="slider-header">
+                            <span>{tr('중심 Y', 'Center Y')}</span>
+                            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              {Math.round((layer.props.centerOffsetY ?? 0) * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-80}
+                            max={80}
+                            value={Math.round((layer.props.centerOffsetY ?? 0) * 100)}
+                            onChange={(e) =>
+                              onUpdateLayer(layer.id, { props: { ...layer.props, centerOffsetY: Number(e.target.value) / 100 } })
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
                 <label className="field-row" style={{ cursor: 'pointer', borderTop: '1px solid var(--border)', paddingTop: 6 }}>
@@ -927,7 +1414,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         <EditableNumberInput
                           value={layer.props.strokeWidth}
                           min={0}
-                          max={40}
                           style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) =>
                             onUpdateLayer(layer.id, { props: { ...layer.props, strokeWidth: val } }, true)
@@ -938,7 +1424,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         type="range"
                         min={0}
                         max={40}
-                        value={layer.props.strokeWidth}
+                        value={Math.min(40, layer.props.strokeWidth)}
                         onChange={(e) =>
                           onUpdateLayer(layer.id, { props: { ...layer.props, strokeWidth: Number(e.target.value) } })
                         }
@@ -967,7 +1453,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         }
                       />
                     </div>
-                    {(layer.props.kind === 'rectangle' || layer.props.kind === 'ellipse') && (
+                    {(layer.props.kind === 'rectangle' || layer.props.kind === 'ellipse' || layer.props.kind === 'triangle' || layer.props.kind === 'star') && (
                       <div className="field-row">
                         <span className="field-label">{tr('선 위치', 'Position')}</span>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, width: 156 }}>
@@ -1075,20 +1561,37 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     )}
                   </>
                 )}
-                <label className="field-row" style={{ cursor: 'pointer' }}>
-                  <span>{tr('점선', 'Dashed')}</span>
-                  <input
-                    type="checkbox"
-                    checked={layer.props.dashed}
-                    onChange={(e) => onUpdateLayer(layer.id, { props: { ...layer.props, dashed: e.target.checked } }, true)}
-                  />
-                </label>
-                {(layer.props.kind === 'arrow' || layer.props.kind === 'curvedArrow' || layer.props.kind === 'polyline') && (
+                <div className="field-row">
+                  <span className="field-label">{tr('선 스타일', 'Line Style')}</span>
+                  <select
+                    className="select"
+                    style={{ width: 140 }}
+                    value={layer.props.lineStyle ?? (layer.props.dashed ? 'dashed' : 'solid')}
+                    onChange={(e) => {
+                      const nextStyle = e.target.value as LineStyle;
+                      onUpdateLayer(
+                        layer.id,
+                        { props: { ...layer.props, lineStyle: nextStyle, dashed: nextStyle !== 'solid' } },
+                        true
+                      );
+                    }}
+                  >
+                    <option value="solid">{tr('실선', 'Solid')}</option>
+                    <option value="dashed">{tr('점선', 'Dashed')}</option>
+                    <option value="dotted">{tr('도트', 'Dotted')}</option>
+                    <option value="dashDot">{tr('일점쇄선', 'Dash-Dot')}</option>
+                  </select>
+                </div>
+                {(layer.props.kind === 'line' ||
+                  layer.props.kind === 'arrow' ||
+                  layer.props.kind === 'curvedArrow' ||
+                  layer.props.kind === 'polyline') && (
                   <>
                     <div className="field-row">
-                      <span className="field-label">{tr('시작 모양', 'Start Cap')}</span>
+                      <span className="field-label">{tr('시작 모양', 'Start Shape')}</span>
                       <select
                         className="select"
+                        style={{ width: 140 }}
                         value={layer.props.arrowStart}
                         onChange={(e) =>
                           onUpdateLayer(layer.id, { props: { ...layer.props, arrowStart: e.target.value as ArrowStartStyle } }, true)
@@ -1097,12 +1600,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         <option value="butt">{tr('직각', 'Flat')}</option>
                         <option value="round">{tr('라운드', 'Round')}</option>
                         <option value="dot">{tr('둥근 점', 'Dot')}</option>
+                        <option value="triangle">{tr('삼각 화살촉', 'Triangle')}</option>
+                        <option value="open">{tr('열린 화살촉', 'Open')}</option>
+                        <option value="diamond">{tr('다이아몬드', 'Diamond')}</option>
                       </select>
                     </div>
                     <div className="field-row">
-                      <span className="field-label">{tr('끝 화살촉', 'End Head')}</span>
+                      <span className="field-label">{tr('끝 모양', 'End Shape')}</span>
                       <select
                         className="select"
+                        style={{ width: 140 }}
                         value={layer.props.arrowEnd}
                         onChange={(e) =>
                           onUpdateLayer(layer.id, { props: { ...layer.props, arrowEnd: e.target.value as ArrowEndStyle } }, true)
@@ -1116,6 +1623,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         <option value="dot">{tr('둥근 점', 'Dot')}</option>
                         <option value="none">{tr('없음', 'None')}</option>
                       </select>
+                    </div>
+                    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 2 }}>
+                      <BrushStyleGrid
+                        value={layer.props.brushStyle ?? 'round'}
+                        onChange={(s) => onUpdateLayer(layer.id, { props: { ...layer.props, brushStyle: s } }, true)}
+                        tr={tr}
+                      />
                     </div>
                   </>
                 )}
@@ -1508,7 +2022,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     onClick={onOpenSampleBg}
                   >
                     <ImageIcon size={13} />
-                    {tr('샘플 배경', 'Sample BG')}
+                    {tr('이미지 보관함', 'Image Library')}
                   </button>
                 </div>
               )}
@@ -1754,6 +2268,46 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         max={100}
                         value={Math.round((bgImg.opacity ?? 1) * 100)}
                         onChange={(e) => updateBgImg({ opacity: Number(e.target.value) / 100 }, false)}
+                      />
+                    </div>
+
+                    <div className="slider-row">
+                      <div className="slider-header">
+                        <span>{tr('흐림 (블러)', 'Blur')}</span>
+                        <EditableNumberInput
+                          value={Math.round(bgImg.adjustments?.blur ?? 0)}
+                          min={0}
+                          max={40}
+                          style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                          onCommit={(val) =>
+                            updateBgImg(
+                              {
+                                adjustments: {
+                                  ...(bgImg.adjustments ?? defaultAdjustments()),
+                                  blur: Math.max(0, Math.min(40, val)),
+                                },
+                              },
+                              true
+                            )
+                          }
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={40}
+                        value={Math.round(bgImg.adjustments?.blur ?? 0)}
+                        onChange={(e) =>
+                          updateBgImg(
+                            {
+                              adjustments: {
+                                ...(bgImg.adjustments ?? defaultAdjustments()),
+                                blur: Number(e.target.value),
+                              },
+                            },
+                            false
+                          )
+                        }
                       />
                     </div>
 

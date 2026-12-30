@@ -1,10 +1,12 @@
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+mod ai_image;
 mod bg_remove;
 mod clipart;
 mod export;
 mod fonts;
+mod image_library;
 mod onnx_bg;
 mod project;
 mod settings;
@@ -247,6 +249,9 @@ pub fn run() {
             clipart::list_custom_clipart,
             clipart::add_custom_clipart,
             clipart::delete_custom_clipart,
+            image_library::list_library_images,
+            image_library::add_library_image,
+            image_library::delete_library_image,
             bg_remove::check_bg_remove_backend,
             bg_remove::vision_analyze,
             bg_remove::vision_extract,
@@ -266,6 +271,11 @@ pub fn run() {
             templates::save_custom_template,
             templates::load_custom_template,
             templates::delete_custom_template,
+            ai_image::check_muse_cli,
+            ai_image::install_muse_cli,
+            ai_image::login_muse_cli,
+            ai_image::save_muse_cli_cookies,
+            ai_image::generate_ai_image,
             open_user_guide,
             open_youtube_connect_guide,
             open_external_link,

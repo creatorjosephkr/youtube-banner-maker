@@ -11,6 +11,7 @@ import {
   type ArrowEndStyle,
   type ArrowStartStyle,
   type BannerDocument,
+  type BrushStyle,
   type CanvasLayer,
   type ClipartItem,
   type FontCategory,
@@ -28,6 +29,7 @@ import { createBlankBanner } from './data/starterTemplates';
 import { TYPOGRAPHY_PRESETS } from './data/typographyPresets';
 import {
   addCustomClipart,
+  addLibraryImage,
   addRecentProject,
   deleteCustomClipart,
   deleteGoogleFont,
@@ -49,6 +51,7 @@ import {
   refreshRecentProjects,
   renameRecentProject,
   saveAutosave,
+  saveImageDataUrlToDisk,
   saveProjectFile,
   saveSettings,
   setDialogLanguage,
@@ -62,7 +65,7 @@ import {
   registerEmbeddedFontCatalog,
   unloadFont,
 } from './utils/fontLoader';
-import { clamp, colorsApproxEqual } from './utils/color';
+import { clamp, colorsApproxEqual, isLightBackground } from './utils/color';
 import { TopToolbar, type ObjectAlignAction } from './components/TopToolbar';
 import { LeftToolRail } from './components/LeftToolRail';
 import { CanvasViewport } from './components/CanvasViewport';
@@ -75,6 +78,7 @@ import { ExportModal } from './components/ExportModal';
 import { SaveTemplateModal } from './components/SaveTemplateModal';
 import { YouTubePublishModal } from './components/YouTubePublishModal';
 import { StartModal, type StartModalStep } from './components/StartModal';
+import { NewProjectGuideModal } from './components/NewProjectGuideModal';
 import { SettingsModal } from './components/SettingsModal';
 import { YouTubePreviewModal } from './components/YouTubePreviewModal';
 import { FullscreenPreviewModal } from './components/FullscreenPreviewModal';
@@ -141,10 +145,56 @@ export default function App() {
   }, [lang]);
   const [platformInfo, setPlatformInfo] = useState({ os: 'macos', arch: 'arm64', isMacosSonomaOrLater: true });
 
+  const [isBgLight, setIsBgLight] = useState(() => isLightBackground(doc.background));
+  const defaultObjectColor = isBgLight ? '#000000' : '#FFFFFF';
+  const defaultInverseColor = isBgLight ? '#FFFFFF' : '#000000';
+
+  useEffect(() => {
+    const bg = doc.background;
+    if (bg.mode !== 'image' || !bg.image?.src) {
+      setIsBgLight(isLightBackground(bg));
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        const c = document.createElement('canvas');
+        c.width = 32;
+        c.height = 18;
+        const ctx = c.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = bg.image?.bgColor ?? '#000000';
+        ctx.fillRect(0, 0, 32, 18);
+        ctx.globalAlpha = bg.image?.opacity ?? 1;
+        ctx.drawImage(img, 0, 0, 32, 18);
+        const data = ctx.getImageData(0, 6, 32, 6).data;
+        let sum = 0;
+        const count = data.length / 4;
+        for (let i = 0; i < data.length; i += 4) {
+          sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        }
+        setIsBgLight(sum / Math.max(1, count) > 168);
+      } catch {
+        setIsBgLight(isLightBackground(bg));
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) setIsBgLight(isLightBackground(bg));
+    };
+    img.src = bg.image.src;
+    return () => {
+      cancelled = true;
+    };
+  }, [doc.background]);
+
   const [activeTool, setActiveTool] = useState<ToolMode>('select');
-  const [brushColor, setBrushColor] = useState('#FFFFFF');
+  const [brushColor, setBrushColor] = useState(defaultObjectColor);
   const [brushSize, setBrushSize] = useState(14);
   const [brushSoftness, setBrushSoftness] = useState(0.35);
+  const [brushStyle, setBrushStyle] = useState<BrushStyle>('round');
   const [arrowDefaults, setArrowDefaults] = useState<{
     strokeColor: string;
     strokeWidth: number;
@@ -152,7 +202,7 @@ export default function App() {
     arrowStart: ArrowStartStyle;
     arrowEnd: ArrowEndStyle;
   }>({
-    strokeColor: '#FFFFFF',
+    strokeColor: defaultObjectColor,
     strokeWidth: 10,
     dashed: false,
     arrowStart: 'round',
@@ -171,7 +221,7 @@ export default function App() {
     fontSize: 84,
     fontWeight: 400,
     italic: false,
-    color: '#FFFFFF',
+    color: defaultObjectColor,
     useGradient: false,
     gradientColorEnd: '#FFD400',
     gradientAngle: 90,
@@ -179,7 +229,7 @@ export default function App() {
     letterSpacing: -1,
     lineHeight: 1.2,
     strokeEnabled: false,
-    strokeColor: '#000000',
+    strokeColor: defaultInverseColor,
     strokeWidth: 4,
     shadowEnabled: false,
     shadowMode: 'directional',
@@ -204,6 +254,20 @@ export default function App() {
   const [pendingClipart, setPendingClipart] = useState<ClipartItem | null>(null);
   const [radialCenterEdit, setRadialCenterEdit] = useState<{ layerId: string; target: GradientEditTarget } | null>(null);
   const [rainbowStopsEdit, setRainbowStopsEdit] = useState<{ layerId: string; target: GradientEditTarget } | null>(null);
+  useEffect(() => {
+    const prevAuto = defaultInverseColor;
+    const nextAuto = defaultObjectColor;
+    setBrushColor((c) => (colorsApproxEqual(c, prevAuto) ? nextAuto : c));
+    setArrowDefaults((prev) =>
+      colorsApproxEqual(prev.strokeColor, prevAuto) ? { ...prev, strokeColor: nextAuto } : prev
+    );
+    setTextDefaults((prev) => {
+      const nextColor = colorsApproxEqual(prev.color, prevAuto) ? nextAuto : prev.color;
+      const nextStroke = colorsApproxEqual(prev.strokeColor, nextAuto) ? prevAuto : prev.strokeColor;
+      if (nextColor === prev.color && nextStroke === prev.strokeColor) return prev;
+      return { ...prev, color: nextColor, strokeColor: nextStroke };
+    });
+  }, [defaultObjectColor, defaultInverseColor]);
   useEffect(() => {
     if (activeTool !== 'arrow' && activeTool !== 'curvedArrow') {
       setPendingStampId(null);
@@ -321,7 +385,9 @@ export default function App() {
   // Open project hub automatically on app launch
   const [startOpen, setStartOpen] = useState(true);
   const [startStep, setStartStep] = useState<StartModalStep>('hub');
+  const [newProjectGuideOpen, setNewProjectGuideOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'ai'>('general');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [sponsorOpen, setSponsorOpen] = useState(false);
@@ -329,11 +395,13 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [shapeCreateModal, setShapeCreateModal] = useState<{ kind: 'rectangle' | 'ellipse'; pt: Point } | null>(null);
   const [sampleBgOpen, setSampleBgOpen] = useState(false);
+  const [imageLibraryMode, setImageLibraryMode] = useState<'background' | 'layer'>('background');
   const [unsavedModalOpen, setUnsavedModalOpen] = useState(false);
   const [quitConfirmOpen, setQuitConfirmOpen] = useState(false);
   const [marquee, setMarquee] = useState<MarqueeSelection | null>(null);
   const [marqueeRadius, setMarqueeRadius] = useState<number>(0);
   const marqueeClipboardRef = useRef<{ src: string; x: number; y: number; width: number; height: number; name: string } | null>(null);
+  const layerClipboardRef = useRef<{ layers: CanvasLayer[]; pasteCount: number } | null>(null);
   const pendingActionRef = useRef<(() => void | Promise<void>) | null>(null);
   const fontBackupRef = useRef<{
     layerId: string;
@@ -650,12 +718,12 @@ export default function App() {
   );
 
   const insertImageDataUrl = useCallback(
-    (name: string, dataUrl: string) => {
+    (name: string, dataUrl: string, keepOriginalSize = false) => {
       const img = new Image();
       img.onload = () => {
         const nw = img.naturalWidth || 800;
         const nh = img.naturalHeight || 600;
-        const scale = Math.min(1, 1400 / Math.max(nw, nh));
+        const scale = keepOriginalSize ? 1 : Math.min(1, 1400 / Math.max(nw, nh));
         const w = nw * scale;
         const h = nh * scale;
         const newLayer: CanvasLayer = {
@@ -742,15 +810,19 @@ export default function App() {
             ? tr('사각형', 'Rectangle')
             : kind === 'ellipse'
               ? tr('원', 'Ellipse')
-              : kind === 'line'
-                ? tr('선', 'Line')
-                : kind === 'polyline'
-                  ? tr('꺾은선', 'Polyline')
-                  : kind === 'brush'
-                    ? tr('붓 그리기', 'Brush')
-                    : kind === 'curvedArrow'
-                        ? tr('곡선 화살표', 'Curved Arrow')
-                        : tr('화살표', 'Arrow'),
+              : kind === 'triangle'
+                ? tr('삼각형', 'Triangle')
+                : kind === 'star'
+                  ? tr('별', 'Star')
+                  : kind === 'line'
+                    ? tr('선', 'Line')
+                    : kind === 'polyline'
+                      ? tr('꺾은선', 'Polyline')
+                      : kind === 'brush'
+                        ? tr('붓 그리기', 'Brush')
+                        : kind === 'curvedArrow'
+                          ? tr('곡선 화살표', 'Curved Arrow')
+                          : tr('화살표', 'Arrow'),
         type: 'shape',
         visible: true,
         locked: false,
@@ -763,28 +835,34 @@ export default function App() {
         rotation: 0,
         props: {
           kind,
-          fillColor: '#FFFFFF',
-          fillEnabled: kind === 'rectangle' || kind === 'ellipse',
+          fillColor: defaultObjectColor,
+          fillEnabled: kind === 'rectangle' || kind === 'ellipse' || kind === 'triangle' || kind === 'star',
           strokeColor:
             kind === 'brush'
               ? brushColor
               : kind === 'arrow' || kind === 'curvedArrow'
                 ? arrowDefaults.strokeColor
-                : '#FFFFFF',
+                : defaultObjectColor,
           strokeWidth:
             kind === 'brush'
               ? brushSize
-              : kind === 'rectangle' || kind === 'ellipse'
+              : kind === 'rectangle' || kind === 'ellipse' || kind === 'triangle' || kind === 'star'
                 ? 0
                 : kind === 'arrow' || kind === 'curvedArrow'
                   ? arrowDefaults.strokeWidth
                   : 10,
           dashed: kind === 'arrow' || kind === 'curvedArrow' ? arrowDefaults.dashed : false,
           cornerRadius: kind === 'rectangle' ? 16 : 0,
+          sides: kind === 'triangle' ? 3 : kind === 'star' ? 5 : undefined,
+          starInnerRatio: kind === 'star' ? 0.45 : undefined,
+          starInnerRadius: kind === 'star' ? 0 : undefined,
+          centerOffsetX: kind === 'triangle' || kind === 'star' ? 0 : undefined,
+          centerOffsetY: kind === 'triangle' || kind === 'star' ? 0 : undefined,
           arrowStart: kind === 'arrow' || kind === 'curvedArrow' ? arrowDefaults.arrowStart : 'round',
           arrowEnd: kind === 'arrow' || kind === 'curvedArrow' ? arrowDefaults.arrowEnd : 'none',
           points: pts,
           brushSoftness: kind === 'brush' ? brushSoftness : 0,
+          brushStyle: kind === 'brush' ? brushStyle : undefined,
           curveControl:
             kind === 'curvedArrow'
               ? { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 - Math.min(200, Math.hypot(end.x - start.x, end.y - start.y) * 0.35) }
@@ -799,7 +877,7 @@ export default function App() {
         setInspectorTab('props');
       }
     },
-    [commitHistory, brushColor, brushSize, brushSoftness, arrowDefaults, tr]
+    [commitHistory, brushColor, brushSize, brushSoftness, brushStyle, arrowDefaults, defaultObjectColor, tr]
   );
 
   const handleCreateTextAt = useCallback(
@@ -856,7 +934,7 @@ export default function App() {
           format: item.format,
           src: item.src,
           tintEnabled: false,
-          tintColor: '#FFFFFF',
+          tintColor: defaultObjectColor,
           flipX: false,
           flipY: false,
           shadow: defaultShadow(),
@@ -871,7 +949,7 @@ export default function App() {
         notify(tr('클립아트를 배치했습니다.', 'Placed clipart.'));
       }
     },
-    [commitHistory, notify, tr]
+    [commitHistory, defaultObjectColor, notify, tr]
   );
 
   const handleSaveProject = useCallback(
@@ -1093,6 +1171,83 @@ export default function App() {
     [doc.layers, selectedIds, commitHistory, tr]
   );
 
+  const handleCopySelectedLayers = useCallback(() => {
+    const sources = doc.layers.filter((l) => selectedIds.includes(l.id));
+    if (sources.length === 0) return false;
+    layerClipboardRef.current = {
+      layers: JSON.parse(JSON.stringify(sources)) as CanvasLayer[],
+      pasteCount: 0,
+    };
+    marqueeClipboardRef.current = null;
+    notify(tr(`${sources.length}개 레이어를 복사했습니다.`, `Copied ${sources.length} layer(s).`));
+    return true;
+  }, [doc.layers, selectedIds, notify, tr]);
+
+  const handleCutSelectedLayers = useCallback(() => {
+    const sources = doc.layers.filter((l) => selectedIds.includes(l.id) && !l.locked);
+    if (sources.length === 0) return false;
+    layerClipboardRef.current = {
+      layers: JSON.parse(JSON.stringify(sources)) as CanvasLayer[],
+      pasteCount: 0,
+    };
+    marqueeClipboardRef.current = null;
+    const cutIds = new Set(sources.map((s) => s.id));
+    commitHistory();
+    setDoc((prev) => ({ ...prev, layers: prev.layers.filter((l) => !cutIds.has(l.id)) }));
+    setSelectedIds([]);
+    setDirty(true);
+    notify(tr(`${sources.length}개 레이어를 잘라냈습니다.`, `Cut ${sources.length} layer(s).`));
+    return true;
+  }, [doc.layers, selectedIds, commitHistory, notify, tr]);
+
+  const handlePasteLayers = useCallback(() => {
+    const clip = layerClipboardRef.current;
+    if (!clip || clip.layers.length === 0) return false;
+    clip.pasteCount += 1;
+    const delta = 24 * clip.pasteCount;
+    const groupMap = new Map<string, string>();
+    const copies = clip.layers.map((src) => {
+      let nextGroupId = src.groupId;
+      if (src.groupId) {
+        if (!groupMap.has(src.groupId)) groupMap.set(src.groupId, `grp-${uid()}`);
+        nextGroupId = groupMap.get(src.groupId);
+      }
+      const copy = {
+        ...src,
+        id: uid(),
+        groupId: nextGroupId,
+        x: src.x + delta,
+        y: src.y + delta,
+        props: JSON.parse(JSON.stringify(src.props)),
+      } as CanvasLayer;
+      if (copy.type === 'shape') {
+        if (copy.props.points) {
+          copy.props.points = copy.props.points.map((p) => ({ x: p.x + delta, y: p.y + delta }));
+        }
+        if (copy.props.curveControl) {
+          copy.props.curveControl = {
+            x: copy.props.curveControl.x + delta,
+            y: copy.props.curveControl.y + delta,
+          };
+        }
+      }
+      return copy;
+    });
+    commitHistory();
+    setDoc((prev) => ({ ...prev, layers: [...prev.layers, ...copies] }));
+    setSelectedIds(copies.map((c) => c.id));
+    setDirty(true);
+    notify(tr(`${copies.length}개 레이어를 붙여넣었습니다.`, `Pasted ${copies.length} layer(s).`));
+    return true;
+  }, [commitHistory, notify, tr]);
+
+  const handleSelectAllLayers = useCallback(() => {
+    const ids = doc.layers.filter((l) => l.visible && !l.locked).map((l) => l.id);
+    if (ids.length === 0) return;
+    setSelectedIds(ids);
+    notify(tr(`전체 레이어 ${ids.length}개를 선택했습니다.`, `Selected all ${ids.length} layer(s).`));
+  }, [doc.layers, notify, tr]);
+
   const handleGroupSelected = useCallback(() => {
     if (selectedIds.length < 2) return;
     const gid = uid();
@@ -1208,6 +1363,36 @@ export default function App() {
         setShortcutsOpen(true);
         return;
       }
+      if (mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'a' || e.code === 'KeyA')) {
+        if (isTextEditable || bgRemoveOpen) return;
+        e.preventDefault();
+        handleSelectAllLayers();
+        return;
+      }
+      if (mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')) {
+        if (isTextEditable || bgRemoveOpen) return;
+        if (!marquee && selectedIds.length > 0) {
+          e.preventDefault();
+          handleCopySelectedLayers();
+        }
+        return;
+      }
+      if (mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'x' || e.code === 'KeyX')) {
+        if (isTextEditable || bgRemoveOpen) return;
+        if (!marquee && selectedIds.length > 0) {
+          e.preventDefault();
+          handleCutSelectedLayers();
+        }
+        return;
+      }
+      if (mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'v' || e.code === 'KeyV')) {
+        if (isTextEditable || bgRemoveOpen) return;
+        if (layerClipboardRef.current?.layers.length) {
+          e.preventDefault();
+          handlePasteLayers();
+          return;
+        }
+      }
       if (mod && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'j' || e.code === 'KeyJ')) {
         if (isTextEditable || bgRemoveOpen) return;
         if (!marquee && selectedIds.length > 0) {
@@ -1307,7 +1492,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo, handleSaveProject, handleOpenProject, runWithUnsavedCheck, fitZoom, selectedIds, commitHistory, activeTool, marquee, bgRemoveOpen, pendingStampId, pendingClipart, typoPreview, handleDuplicateSelectedLayers, handleGroupSelected]);
+  }, [handleUndo, handleRedo, handleSaveProject, handleOpenProject, runWithUnsavedCheck, fitZoom, selectedIds, commitHistory, activeTool, marquee, bgRemoveOpen, pendingStampId, pendingClipart, typoPreview, handleDuplicateSelectedLayers, handleGroupSelected, handleCopySelectedLayers, handleCutSelectedLayers, handlePasteLayers, handleSelectAllLayers]);
 
   const handleUpdateBackground = useCallback(
     (bg: BannerDocument['background'], commit = true) => {
@@ -1316,6 +1501,36 @@ export default function App() {
       setDirty(true);
     },
     [commitHistory]
+  );
+
+  const handleSaveImageLayer = useCallback(
+    async (layerId: string) => {
+      const target = doc.layers.find((l) => l.id === layerId);
+      if (!target || target.type !== 'image' || !target.props.src) return;
+      try {
+        const saved = await saveImageDataUrlToDisk(target.name, target.props.src);
+        if (saved) {
+          notify(tr('이미지를 저장했습니다.', 'Saved image.'));
+        }
+      } catch (err) {
+        notify(err instanceof Error ? err.message : tr('이미지 저장에 실패했습니다.', 'Failed to save image.'));
+      }
+    },
+    [doc.layers, notify, tr]
+  );
+
+  const handleSaveImageToLibrary = useCallback(
+    async (layerId: string) => {
+      const target = doc.layers.find((l) => l.id === layerId);
+      if (!target || target.type !== 'image' || !target.props.src) return;
+      try {
+        await addLibraryImage(target.name, target.props.src);
+        notify(tr('이미지 보관함에 저장했습니다.', 'Saved to Image Library.'));
+      } catch (err) {
+        notify(err instanceof Error ? err.message : tr('이미지 보관함 저장에 실패했습니다.', 'Failed to save to Image Library.'));
+      }
+    },
+    [doc.layers, notify, tr]
   );
 
   const handleSetAsBackground = useCallback(
@@ -1642,6 +1857,7 @@ export default function App() {
         const newY = docCenterY - newH / 2;
 
         if (mode === 'copy') {
+          layerClipboardRef.current = null;
           marqueeClipboardRef.current = {
             src: dataUrl,
             x: newX,
@@ -1935,6 +2151,21 @@ export default function App() {
       <div className="workspace-row">
         <LeftToolRail
           activeTool={activeTool}
+          aiImageSettings={settings.aiImage}
+          onOpenImageLibrary={() => {
+            setImageLibraryMode('layer');
+            setSampleBgOpen(true);
+          }}
+          onInsertGeneratedImage={(dataUrl, prompt, usedPrompt) => {
+            const label = prompt.length > 22 ? `${prompt.slice(0, 22)}...` : prompt;
+            insertImageDataUrl(`AI: ${label}`, dataUrl, true);
+            const hint = usedPrompt && usedPrompt !== prompt ? ` (${usedPrompt})` : '';
+            notify(tr(`AI 생성 이미지를 캔버스에 추가했습니다.${hint}`, `Added AI generated image to canvas.${hint}`));
+          }}
+          onOpenAiSettings={() => {
+            setSettingsInitialTab('ai');
+            setSettingsOpen(true);
+          }}
           onSelectTool={(tool) => {
             setPendingClipart(null);
             setActiveTool(tool);
@@ -1943,6 +2174,8 @@ export default function App() {
             } else if (
               tool === 'rectangle' ||
               tool === 'ellipse' ||
+              tool === 'triangle' ||
+              tool === 'star' ||
               tool === 'line' ||
               tool === 'polyline' ||
               tool === 'arrow' ||
@@ -1972,6 +2205,8 @@ export default function App() {
           activeTool={activeTool}
           brushColor={brushColor}
           brushSize={brushSize}
+          brushStyle={brushStyle}
+          brushSoftness={brushSoftness}
           selectedIds={selectedIds}
           safeZone={safeZone}
           theme={settings.theme}
@@ -1999,6 +2234,8 @@ export default function App() {
           viewportSizeRef={viewportSizeRef}
           onSetAsBackground={handleSetAsBackground}
           onRemoveFromBackground={handleRemoveFromBackground}
+          onSaveImageLayer={handleSaveImageLayer}
+          onSaveImageToLibrary={handleSaveImageToLibrary}
           onUpdateBackground={handleUpdateBackground}
           onDuplicateLayer={handleDuplicateLayer}
           onDeleteLayer={handleDeleteLayer}
@@ -2039,7 +2276,7 @@ export default function App() {
                 kind: 'arrowStamp',
                 fillEnabled: false,
                 fillColor: 'transparent',
-                strokeColor: '#FFFFFF',
+                strokeColor: defaultObjectColor,
                 strokeWidth: 2.2,
                 dashed: false,
                 cornerRadius: 0,
@@ -2047,7 +2284,7 @@ export default function App() {
                 arrowEnd: 'none',
                 stampIcon: stampId,
                 stampBgEnabled: false,
-                stampBgColor: '#FFFFFF',
+                stampBgColor: defaultInverseColor,
                 stampBgShape: 'circle',
                 shadow: defaultShadow(),
               },
@@ -2145,10 +2382,12 @@ export default function App() {
           brushColor={brushColor}
           brushSize={brushSize}
           brushSoftness={brushSoftness}
+          brushStyle={brushStyle}
           onChangeBrush={(patch) => {
             if (patch.color !== undefined) setBrushColor(patch.color);
             if (patch.size !== undefined) setBrushSize(patch.size);
             if (patch.softness !== undefined) setBrushSoftness(patch.softness);
+            if (patch.style !== undefined) setBrushStyle(patch.style);
           }}
           arrowDefaults={arrowDefaults}
           onChangeArrowDefaults={(patch) => setArrowDefaults((prev) => ({ ...prev, ...patch }))}
@@ -2188,7 +2427,10 @@ export default function App() {
           }}
           onUpdateBackground={handleUpdateBackground}
           onImportBackgroundImage={handleImportBackgroundImage}
-          onOpenSampleBg={() => setSampleBgOpen(true)}
+          onOpenSampleBg={() => {
+            setImageLibraryMode('background');
+            setSampleBgOpen(true);
+          }}
           onSetAsBackground={handleSetAsBackground}
           onRemoveFromBackground={handleRemoveFromBackground}
           onDeleteBackground={handleDeleteBackground}
@@ -2479,7 +2721,7 @@ export default function App() {
                 kind: 'arrowStamp',
                 fillEnabled: false,
                 fillColor: 'transparent',
-                strokeColor: '#FFFFFF',
+                strokeColor: defaultObjectColor,
                 strokeWidth: 2.2,
                 dashed: false,
                 cornerRadius: 0,
@@ -2487,7 +2729,7 @@ export default function App() {
                 arrowEnd: 'none',
                 stampIcon: stampId,
                 stampBgEnabled: false,
-                stampBgColor: '#FFFFFF',
+                stampBgColor: defaultInverseColor,
                 stampBgShape: 'circle',
                 shadow: defaultShadow(),
               },
@@ -2735,7 +2977,7 @@ export default function App() {
             }
           }}
           onOpenSaveTemplate={() => setSaveTemplateOpen(true)}
-          onCreateDoc={(newDoc) => {
+          onCreateDoc={(newDoc, isBlank) => {
             setDoc(newDoc);
             setProjectPath(null);
             setSelectedIds([]);
@@ -2744,6 +2986,9 @@ export default function App() {
             setDirty(false);
             setTimeout(fitZoom, 60);
             notify(tr(`새 프로젝트 생성: ${newDoc.name}`, `New project created: ${newDoc.name}`));
+            if (isBlank) {
+              setNewProjectGuideOpen(true);
+            }
           }}
           onOpenFile={handleOpenProject}
           onOpenRecent={handleOpenProjectPath}
@@ -2754,12 +2999,20 @@ export default function App() {
         />
       )}
 
+      {newProjectGuideOpen && (
+        <NewProjectGuideModal onClose={() => setNewProjectGuideOpen(false)} />
+      )}
+
       {settingsOpen && (
         <SettingsModal
           settings={settings}
           platformInfo={platformInfo}
+          initialTab={settingsInitialTab}
           onChange={updateSettings}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => {
+            setSettingsOpen(false);
+            setSettingsInitialTab('general');
+          }}
         />
       )}
 
@@ -2795,7 +3048,15 @@ export default function App() {
 
       {sampleBgOpen && (
         <SampleBgModal
-          onSelect={(name, url) => applyBackgroundImageDataUrl(name, url)}
+          mode={imageLibraryMode}
+          onSelect={(name, url) => {
+            if (imageLibraryMode === 'layer') {
+              insertImageDataUrl(name, url, true);
+              notify(tr('이미지를 캔버스에 추가했습니다.', 'Added image to canvas.'));
+            } else {
+              applyBackgroundImageDataUrl(name, url);
+            }
+          }}
           onClose={() => setSampleBgOpen(false)}
         />
       )}
@@ -2806,6 +3067,7 @@ export default function App() {
           centerX={shapeCreateModal.pt.x}
           centerY={shapeCreateModal.pt.y}
           canvasBg={doc.background}
+          defaultColor={defaultObjectColor}
           favoriteColors={settings.favoriteColors}
           onAddFavoriteColor={(c) => {
             if (!settings.favoriteColors.some((f) => colorsApproxEqual(f, c))) {

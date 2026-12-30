@@ -4,7 +4,7 @@ import type { BannerDocument, StrokeAlign } from '../types/editor';
 import { useI18n } from '../i18n';
 import { ColorPickerButton } from './PhotoshopColorPicker';
 import { EditableNumberInput } from './EditableInputs';
-import { parseColor, rgbaToCss } from '../utils/color';
+import { getContrastColorForBackground, parseColor, rgbaToCss } from '../utils/color';
 import { pickRandomPreviewImageKey, previewImageModules } from '../utils/previewImages';
 
 type PreviewBgMode = 'canvas' | 'solid' | 'transparent' | 'image';
@@ -29,6 +29,7 @@ interface ShapeCreateModalProps {
   centerX: number;
   centerY: number;
   canvasBg: BannerDocument['background'];
+  defaultColor?: string;
   favoriteColors: string[];
   onAddFavoriteColor: (c: string) => void;
   onRemoveFavoriteColor: (c: string) => void;
@@ -41,6 +42,7 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
   centerX,
   centerY,
   canvasBg,
+  defaultColor,
   favoriteColors,
   onAddFavoriteColor,
   onRemoveFavoriteColor,
@@ -48,15 +50,16 @@ export const ShapeCreateModal: React.FC<ShapeCreateModalProps> = ({
   onClose,
 }) => {
   const { tr } = useI18n();
+  const initialColor = defaultColor ?? getContrastColorForBackground(canvasBg);
   const [width, setWidth] = useState(260);
   const [height, setHeight] = useState(kind === 'ellipse' ? 260 : 180);
   const [lockRatio, setLockRatio] = useState(kind === 'ellipse');
   const [ratio, setRatio] = useState(kind === 'ellipse' ? 1 : 260 / 180);
   const [fillEnabled, setFillEnabled] = useState(true);
-  const [fillColor, setFillColor] = useState('#FFFFFF');
+  const [fillColor, setFillColor] = useState(initialColor);
   const [fillOpacity, setFillOpacity] = useState(100);
   const [strokeEnabled, setStrokeEnabled] = useState(false);
-  const [strokeColor, setStrokeColor] = useState('#FFFFFF');
+  const [strokeColor, setStrokeColor] = useState(initialColor);
   const [strokeWidth, setStrokeWidth] = useState(1);
   const [strokeOpacity, setStrokeOpacity] = useState(100);
   const [strokeAlign, setStrokeAlign] = useState<StrokeAlign>('center');

@@ -1,3 +1,5 @@
+import type { CanvasBackground } from '../types/editor';
+
 export interface RGBA {
   r: number; // 0..255
   g: number; // 0..255
@@ -126,4 +128,28 @@ export function colorsApproxEqual(a: string, b: string): boolean {
     Math.abs(ca.b - cb.b) <= 1 &&
     Math.abs(ca.a - cb.a) <= 0.02
   );
+}
+
+export function getColorLuminance(input: string): number {
+  const c = parseColor(input);
+  return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+}
+
+export function isLightBackground(bg: CanvasBackground, threshold = 168): boolean {
+  if (bg.mode === 'transparent') return true;
+  if (bg.mode === 'solid') return getColorLuminance(bg.color1 ?? '#000000') > threshold;
+  if (bg.mode === 'gradient') {
+    return (
+      (getColorLuminance(bg.color1 ?? '#000000') + getColorLuminance(bg.color2 ?? '#000000')) / 2 >
+      threshold
+    );
+  }
+  if (bg.mode === 'image') {
+    return getColorLuminance(bg.image?.bgColor ?? bg.color1 ?? '#000000') > threshold;
+  }
+  return getColorLuminance(bg.color1 ?? '#000000') > threshold;
+}
+
+export function getContrastColorForBackground(bg: CanvasBackground, threshold = 168): '#000000' | '#FFFFFF' {
+  return isLightBackground(bg, threshold) ? '#000000' : '#FFFFFF';
 }

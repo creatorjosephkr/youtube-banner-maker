@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Group, ImageMinus, ImagePlus, Trash2, Ungroup, Upload } from 'lucide-react';
+import { Copy, Download, FolderPlus, Group, ImageMinus, ImagePlus, Trash2, Ungroup, Upload } from 'lucide-react';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -19,6 +19,7 @@ import {
   type ToolMode,
 } from '../types/editor';
 import { clamp, parseColor } from '../utils/color';
+import { clampCenterOffset, getPolygonVertices, getRoundedPolygonSvgPath, getStarVertices } from '../utils/shapeGeometry';
 import { buildCatmullRomSvgPath, computeLinearGradientEndpoints } from '../utils/gradient';
 import { clearTextWarpCache, computeAutoTextBounds, getTextBoxPadding, renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureFontLoaded, getDocumentFontFamilies } from '../utils/fontLoader';
@@ -53,6 +54,8 @@ interface CanvasViewportProps {
   activeTool: ToolMode;
   brushColor: string;
   brushSize: number;
+  brushStyle?: import('../types/editor').BrushStyle;
+  brushSoftness?: number;
   selectedIds: string[];
   safeZone: SafeZoneOptions;
   theme?: 'light' | 'dark';
@@ -69,6 +72,8 @@ interface CanvasViewportProps {
   viewportSizeRef: React.MutableRefObject<{ w: number; h: number }>;
   onSetAsBackground: (layerId: string) => void;
   onRemoveFromBackground: () => void;
+  onSaveImageLayer?: (layerId: string) => void;
+  onSaveImageToLibrary?: (layerId: string) => void;
   onUpdateBackground: (bg: BannerDocument['background'], commit?: boolean) => void;
   onDuplicateLayer: (layerId: string, offset?: Point) => string | null;
   onDeleteLayer: (layerId: string) => void;
@@ -91,8 +96,8 @@ interface CanvasViewportProps {
     strokeColor: string;
     strokeWidth: number;
     dashed: boolean;
-    arrowStart: 'butt' | 'round' | 'dot';
-    arrowEnd: 'triangle' | 'open' | 'diamond' | 'dot' | 'openHalfTop' | 'openHalfBottom' | 'none';
+    arrowStart: import('../types/editor').ArrowStartStyle;
+    arrowEnd: import('../types/editor').ArrowEndStyle;
   };
   pendingStampId?: string | null;
   onPlaceArrowStamp?: (stampId: string, pt: Point) => void;
@@ -162,6 +167,7 @@ type DragAction =
   | { kind: 'bgMove'; startDoc: Point; origOffsetX: number; origOffsetY: number }
   | { kind: 'bgResize'; handle: string; startDoc: Point; origScale: number; origOffsetX: number; origOffsetY: number; baseW: number; baseH: number; rot: number }
   | { kind: 'curveCtrl'; layerId: string }
+  | { kind: 'shapeCenter'; layerId: string }
   | { kind: 'lineEndpoint'; layerId: string; index: 0 | 1 }
   | { kind: 'polyPoint'; layerId: string; index: number }
   | { kind: 'drawShape'; shapeKind: ShapeKind; startDoc: Point; curDoc: Point; rawDoc: Point }
@@ -181,7 +187,7 @@ type DragAction =
 function constrainShapePoint(shapeKind: ShapeKind, start: Point, end: Point): Point {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
-  if (shapeKind === 'rectangle' || shapeKind === 'ellipse') {
+  if (shapeKind === 'rectangle' || shapeKind === 'ellipse' || shapeKind === 'triangle' || shapeKind === 'star') {
     const size = Math.max(Math.abs(dx), Math.abs(dy));
     return {
       x: start.x + (dx >= 0 ? size : -size),
@@ -217,6 +223,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   activeTool,
   brushColor,
   brushSize,
+  brushStyle = 'round',
+  brushSoftness = 0.35,
   selectedIds,
   safeZone,
   onChangeZoomPan,
@@ -232,6 +240,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   viewportSizeRef,
   onSetAsBackground,
   onRemoveFromBackground,
+  onSaveImageLayer,
+  onSaveImageToLibrary,
   onUpdateBackground,
   onDuplicateLayer,
   onDeleteLayer,
@@ -856,7 +866,13 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   );
 
   const getVisualRotation = (l: CanvasLayer): number => {
-    if (l.type === 'shape' && l.props.kind !== 'rectangle' && l.props.kind !== 'ellipse') {
+    if (
+      l.type === 'shape' &&
+      l.props.kind !== 'rectangle' &&
+      l.props.kind !== 'ellipse' &&
+      l.props.kind !== 'triangle' &&
+      l.props.kind !== 'star'
+    ) {
       return 0;
     }
     return l.rotation || 0;
@@ -871,9 +887,29 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         if (pointInPolygon(pt, quad)) return l;
         continue;
       }
+      const strokePad =
+        l.type === 'shape' && l.props.strokeWidth > 0
+          ? l.props.kind === 'rectangle' ||
+            l.props.kind === 'ellipse' ||
+            l.props.kind === 'triangle' ||
+            l.props.kind === 'star'
+            ? l.props.strokeAlign === 'inside'
+              ? 0
+              : l.props.strokeAlign === 'outside'
+                ? l.props.strokeWidth
+                : l.props.strokeWidth / 2
+            : l.props.kind === 'arrow' || l.props.kind === 'curvedArrow'
+              ? Math.max(l.props.strokeWidth / 2, l.props.strokeWidth * 1.05)
+              : l.props.strokeWidth / 2
+          : 0;
       const rot = getVisualRotation(l);
       if (rot === 0) {
-        if (pt.x >= l.x && pt.x <= l.x + l.width && pt.y >= l.y && pt.y <= l.y + l.height) {
+        if (
+          pt.x >= l.x - strokePad &&
+          pt.x <= l.x + l.width + strokePad &&
+          pt.y >= l.y - strokePad &&
+          pt.y <= l.y + l.height + strokePad
+        ) {
           return l;
         }
       } else {
@@ -884,7 +920,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         const dy = pt.y - cy;
         const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
         const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
-        if (Math.abs(lx) <= l.width / 2 && Math.abs(ly) <= l.height / 2) {
+        if (Math.abs(lx) <= l.width / 2 + strokePad && Math.abs(ly) <= l.height / 2 + strokePad) {
           return l;
         }
       }
@@ -1092,7 +1128,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
     if (activeTool === 'polyline') {
       if (e.detail === 2 && polyPoints.length >= 1) {
-        const finalPts = [...polyPoints, pt];
+        const finalPts = polyPoints.length >= 2 ? polyPoints : [...polyPoints, pt];
         onCreateShape('polyline', finalPts[0], finalPts[finalPts.length - 1], finalPts);
         setPolyPoints([]);
         setHoverDoc(null);
@@ -1133,6 +1169,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     if (
       activeTool === 'rectangle' ||
       activeTool === 'ellipse' ||
+      activeTool === 'triangle' ||
+      activeTool === 'star' ||
       activeTool === 'line' ||
       activeTool === 'arrow' ||
       activeTool === 'curvedArrow'
@@ -1531,6 +1569,32 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       const layer = doc.layers.find((l) => l.id === drag.layerId);
       if (layer && layer.type === 'shape') {
         onUpdateLayer(layer.id, { props: { ...layer.props, curveControl: pt } });
+      }
+      return;
+    }
+
+    if (drag.kind === 'shapeCenter') {
+      const layer = doc.layers.find((l) => l.id === drag.layerId);
+      if (layer && layer.type === 'shape' && (layer.props.kind === 'triangle' || layer.props.kind === 'star' || layer.props.kind === 'ellipse')) {
+        const cx = layer.x + layer.width / 2;
+        const cy = layer.y + layer.height / 2;
+        const rad = (-layer.rotation * Math.PI) / 180;
+        const dx = pt.x - cx;
+        const dy = pt.y - cy;
+        const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+        const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+        const rx = Math.max(1, layer.width / 2);
+        const ry = Math.max(1, layer.height / 2);
+        const ir = layer.props.kind === 'ellipse' ? (layer.props.arcInnerRatio ?? 0) : 0;
+        const scale = ir > 0.001 ? 1 / Math.max(0.05, 1 - ir) : 1;
+        const { ox, oy } = clampCenterOffset((lx / rx) * scale, (ly / ry) * scale);
+        onUpdateLayer(layer.id, {
+          props: {
+            ...layer.props,
+            centerOffsetX: Number(ox.toFixed(3)),
+            centerOffsetY: Number(oy.toFixed(3)),
+          },
+        });
       }
       return;
     }
@@ -2039,7 +2103,17 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       const ratio = drag.orig.w / Math.max(1, drag.orig.h);
 
       if ((layer.type === 'image' || layer.type === 'clipart') && drag.handle.length === 2 && !e.shiftKey) {
-        h = Math.max(24, w / ratio);
+        const origW = Math.max(1, drag.orig.w);
+        const origH = Math.max(1, drag.orig.h);
+        const diagLen = Math.hypot(origW, origH);
+        const ux = (dirX * origW) / diagLen;
+        const uy = (dirY * origH) / diagLen;
+        const proj = du * ux + dv * uy;
+        const rawScale = (diagLen + proj) / diagLen;
+        const minScale = Math.max(24 / origW, 24 / origH);
+        const scale = Math.max(minScale, rawScale);
+        w = origW * scale;
+        h = origH * scale;
       } else if (layer.type === 'shape' && e.shiftKey) {
         if (layer.props.kind === 'rectangle' || layer.props.kind === 'ellipse') {
           if (dirX !== 0 && dirY === 0) {
@@ -2613,10 +2687,24 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                 points={drag.points.map((p) => `${p.x},${p.y}`).join(' ')}
                 fill="none"
                 stroke={brushColor}
-                strokeWidth={brushSize}
-                strokeLinecap="round"
+                strokeWidth={brushStyle === 'calligraphy' ? Math.max(2, brushSize * 0.7) : brushSize}
+                strokeLinecap={brushStyle === 'marker' || brushStyle === 'calligraphy' ? 'square' : 'round'}
                 strokeLinejoin="round"
-                opacity={0.85}
+                strokeDasharray={brushStyle === 'dotted' ? `0.1 ${Math.max(3, brushSize * 1.65)}` : undefined}
+                opacity={
+                  brushStyle === 'marker'
+                    ? 0.58
+                    : brushStyle === 'airbrush'
+                      ? 0.42
+                      : brushStyle === 'chalk' || brushStyle === 'charcoal'
+                        ? 0.68
+                        : 0.85
+                }
+                style={
+                  brushStyle === 'airbrush' || brushSoftness > 0.4
+                    ? { filter: `blur(${Math.max(1, brushSize * (brushStyle === 'airbrush' ? 0.32 : brushSoftness * 0.25))}px)` }
+                    : undefined
+                }
               />
             </svg>
           )}
@@ -2646,6 +2734,22 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                   strokeWidth={px1 * 1.5}
                 />
               )}
+              {drag.shapeKind === 'triangle' && (() => {
+                const x = Math.min(drag.startDoc.x, drag.curDoc.x);
+                const y = Math.min(drag.startDoc.y, drag.curDoc.y);
+                const w = Math.max(2, Math.abs(drag.curDoc.x - drag.startDoc.x));
+                const h = Math.max(2, Math.abs(drag.curDoc.y - drag.startDoc.y));
+                const d = getRoundedPolygonSvgPath(getPolygonVertices(x, y, w, h, 3, 0, 0), 0);
+                return <path d={d} fill="rgba(230,46,45,0.2)" stroke="#e62e2d" strokeWidth={px1 * 1.5} />;
+              })()}
+              {drag.shapeKind === 'star' && (() => {
+                const x = Math.min(drag.startDoc.x, drag.curDoc.x);
+                const y = Math.min(drag.startDoc.y, drag.curDoc.y);
+                const w = Math.max(2, Math.abs(drag.curDoc.x - drag.startDoc.x));
+                const h = Math.max(2, Math.abs(drag.curDoc.y - drag.startDoc.y));
+                const d = getRoundedPolygonSvgPath(getStarVertices(x, y, w, h, 5, 0.45, 0, 0), 0);
+                return <path d={d} fill="rgba(230,46,45,0.2)" stroke="#e62e2d" strokeWidth={px1 * 1.5} />;
+              })()}
               {drag.shapeKind === 'line' && (
                 <line
                   x1={drag.startDoc.x}
@@ -2661,7 +2765,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                 const p0 = drag.startDoc;
                 const p1 = drag.curDoc;
                 const opts = arrowDefaults ?? {
-                  strokeColor: '#FFFFFF',
+                  strokeColor: guideDarkText ? '#000000' : '#FFFFFF',
                   strokeWidth: 10,
                   dashed: false,
                   arrowStart: 'round' as const,
@@ -2751,7 +2855,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
             const p0 = pendingArrow.startDoc;
             const p1 = pendingArrow.curDoc;
             const opts = arrowDefaults ?? {
-              strokeColor: '#FFFFFF',
+              strokeColor: guideDarkText ? '#000000' : '#FFFFFF',
               strokeWidth: 10,
               dashed: false,
               arrowStart: 'round' as const,
@@ -4044,6 +4148,58 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               );
             })()}
 
+          {/* Triangle / Star / Arc Ellipse Draggable Center Point Handle (for distortion) */}
+          {selectedLayer &&
+            selectedLayer.type === 'shape' &&
+            !selectedLayer.locked &&
+            (selectedLayer.props.kind === 'triangle' ||
+              selectedLayer.props.kind === 'star' ||
+              (selectedLayer.props.kind === 'ellipse' &&
+                ((selectedLayer.props.arcSweepAngle ?? 360) < 359.99 ||
+                  (selectedLayer.props.arcInnerRatio ?? 0) > 0.001))) && (() => {
+              const cx = selectedLayer.x + selectedLayer.width / 2;
+              const cy = selectedLayer.y + selectedLayer.height / 2;
+              const ir = selectedLayer.props.kind === 'ellipse' ? (selectedLayer.props.arcInnerRatio ?? 0) : 0;
+              const factor = ir > 0.001 ? 1 - ir : 1;
+              const lx = (selectedLayer.props.centerOffsetX ?? 0) * (selectedLayer.width / 2) * factor;
+              const ly = (selectedLayer.props.centerOffsetY ?? 0) * (selectedLayer.height / 2) * factor;
+              const rad = (selectedLayer.rotation * Math.PI) / 180;
+              const hx = cx + lx * Math.cos(rad) - ly * Math.sin(rad);
+              const hy = cy + lx * Math.sin(rad) + ly * Math.cos(rad);
+              const handleSize = Math.max(12, 16 / Math.max(0.4, zoom));
+              return (
+                <div
+                  title={tr('드래그: 중심점 이동 (왜곡) · 더블클릭: 초기화', 'Drag: move center (distort) · Double-click: reset')}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    onCommitHistory();
+                    setDrag({ kind: 'shapeCenter', layerId: selectedLayer.id });
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onCommitHistory();
+                    onUpdateLayer(selectedLayer.id, {
+                      props: { ...selectedLayer.props, centerOffsetX: 0, centerOffsetY: 0 },
+                    }, true);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    left: hx,
+                    top: hy,
+                    width: handleSize,
+                    height: handleSize,
+                    transform: 'translate(-50%, -50%) rotate(45deg)',
+                    borderRadius: 2,
+                    background: '#38bdf8',
+                    border: `${px1 * 1.6}px solid #0f172a`,
+                    boxShadow: '0 0 0 1px rgba(255,255,255,0.85), 0 2px 6px rgba(0,0,0,0.45)',
+                    cursor: 'move',
+                    zIndex: 35,
+                  }}
+                />
+              );
+            })()}
+
           {/* Curved Arrow Control Handle */}
           {selectedLayer &&
             selectedLayer.type === 'shape' &&
@@ -4894,16 +5050,38 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               </button>
               {(showSetBg || hasBgImg) && <div className="context-menu-divider" />}
               {showSetBg && targetLayer && (
-                <button
-                  type="button"
-                  className="context-menu-item"
-                  onClick={() => {
-                    onSetAsBackground(targetLayer.id);
-                    setContextMenu(null);
-                  }}
-                >
-                  <ImagePlus size={13} /> {tr('배경으로 넣기', 'Set as Background')}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onSaveImageLayer?.(targetLayer.id);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Download size={13} /> {tr('이미지 저장하기', 'Save Image')}
+                  </button>
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onSaveImageToLibrary?.(targetLayer.id);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <FolderPlus size={13} /> {tr('이미지 보관함에 저장', 'Save to Image Library')}
+                  </button>
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onSetAsBackground(targetLayer.id);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <ImagePlus size={13} /> {tr('배경으로 넣기', 'Set as Background')}
+                  </button>
+                </>
               )}
               {hasBgImg && (
                 <button

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import type { AppSettings, ClipartItem, FontCategory, RecentProjectEntry } from '../types/editor';
+import type { AiImageAspect, AiImageProvider, AiImageSettings, AppSettings, ClipartItem, FontCategory, RecentProjectEntry } from '../types/editor';
 
 export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -542,4 +542,330 @@ export async function deleteCustomTemplate(id: string): Promise<void> {
     return;
   }
   await invoke('delete_custom_template', { id });
+}
+
+export interface MuseCliStatus {
+  available: boolean;
+  path: string;
+  version: string;
+  hasCookies?: boolean;
+}
+
+export interface AiImageGenerateResult {
+  dataUrl: string;
+  provider: string;
+  usedPrompt?: string | null;
+}
+
+export const AI_IMAGE_PROVIDERS: {
+  id: AiImageProvider;
+  tier: 'free' | 'paid';
+  labelKo: string;
+  labelEn: string;
+  badgeKo: string;
+  badgeEn: string;
+  descKo: string;
+  descEn: string;
+  apiKeyUrl?: string;
+  apiKeyLinkLabelKo?: string;
+  apiKeyLinkLabelEn?: string;
+}[] = [
+  {
+    id: 'pollinations',
+    tier: 'free',
+    labelKo: 'Pollinations AI',
+    labelEn: 'Pollinations AI',
+    badgeKo: '무료',
+    badgeEn: 'Free',
+    descKo: 'API 키 없이 무료로 생성 (선택적으로 토큰 입력 가능)',
+    descEn: 'Free without API key (optional token supported)',
+    apiKeyUrl: 'https://pollinations.ai',
+    apiKeyLinkLabelKo: 'Pollinations 사이트 열기',
+    apiKeyLinkLabelEn: 'Open Pollinations',
+  },
+  {
+    id: 'gemini',
+    tier: 'free',
+    labelKo: 'Google Gemini (Imagen)',
+    labelEn: 'Google Gemini (Imagen)',
+    badgeKo: '무료 티어/API',
+    badgeEn: 'Free Tier/API',
+    descKo: 'Google AI Studio API Key로 Imagen 3 생성',
+    descEn: 'Generate with Google Gemini Imagen 3',
+    apiKeyUrl: 'https://aistudio.google.com/apikey',
+    apiKeyLinkLabelKo: 'API Key 발급받기 (Google AI Studio)',
+    apiKeyLinkLabelEn: 'Get API Key (Google AI Studio)',
+  },
+  {
+    id: 'muse_cli',
+    tier: 'free',
+    labelKo: 'Muse AI CLI',
+    labelEn: 'Muse AI CLI',
+    badgeKo: 'CLI · 브라우저 로그인',
+    badgeEn: 'CLI · Browser Auth',
+    descKo: '브라우저 로그인 정보를 이용해 로컬 CLI로 생성 (앱 내 설치 지원)',
+    descEn: 'Uses browser login session via local CLI (in-app install)',
+  },
+  {
+    id: 'gemini_paid',
+    tier: 'paid',
+    labelKo: 'Google Gemini 유료 API',
+    labelEn: 'Google Gemini (Paid API)',
+    badgeKo: '유료 API',
+    badgeEn: 'Paid API',
+    descKo: '결제 연결된 Gemini API Key로 넉넉한 한도·고화질 이미지 생성',
+    descEn: 'Higher limits & quality with billed Gemini API Key',
+    apiKeyUrl: 'https://aistudio.google.com/apikey',
+    apiKeyLinkLabelKo: 'API Key / 결제 관리 (Google AI Studio)',
+    apiKeyLinkLabelEn: 'Manage API Key / Billing',
+  },
+  {
+    id: 'openai',
+    tier: 'paid',
+    labelKo: 'OpenAI (GPT Image / DALL·E)',
+    labelEn: 'OpenAI (GPT Image / DALL·E)',
+    badgeKo: '유료 API',
+    badgeEn: 'Paid API',
+    descKo: 'OpenAI API Key로 gpt-image-2.6 / 2.5 생성',
+    descEn: 'Generate with OpenAI gpt-image-2.6 / 2.5',
+    apiKeyUrl: 'https://platform.openai.com/api-keys',
+    apiKeyLinkLabelKo: 'API Key 발급받기 (OpenAI Platform)',
+    apiKeyLinkLabelEn: 'Get API Key (OpenAI Platform)',
+  },
+  {
+    id: 'stability',
+    tier: 'paid',
+    labelKo: 'Stability AI',
+    labelEn: 'Stability AI',
+    badgeKo: '유료 API',
+    badgeEn: 'Paid API',
+    descKo: 'Stability AI API Key로 Stable Image Core 생성',
+    descEn: 'Generate with Stability AI Stable Image Core',
+    apiKeyUrl: 'https://platform.stability.ai/account/keys',
+    apiKeyLinkLabelKo: 'API Key 발급받기 (Stability AI)',
+    apiKeyLinkLabelEn: 'Get API Key (Stability AI)',
+  },
+];
+
+export const AI_ASPECT_META: Record<AiImageAspect, { w: number; h: number; hintKo: string; hintEn: string }> = {
+  '16:9': { w: 20, h: 11, hintKo: '가로 와이드', hintEn: 'Wide' },
+  '3:2': { w: 19, h: 13, hintKo: '1536×1024', hintEn: '1536×1024' },
+  '1:1': { w: 14, h: 14, hintKo: '1024×1024', hintEn: '1024×1024' },
+  '4:3': { w: 18, h: 13, hintKo: '표준 가로', hintEn: 'Landscape' },
+  '2:3': { w: 12, h: 18, hintKo: '1024×1536', hintEn: '1024×1536' },
+  '9:16': { w: 10, h: 18, hintKo: '세로 쇼츠', hintEn: 'Portrait' },
+};
+
+export function getSupportedAiAspects(provider: AiImageProvider): AiImageAspect[] {
+  if (provider === 'openai') {
+    return ['3:2', '1:1', '2:3'];
+  }
+  return ['16:9', '1:1', '4:3', '9:16'];
+}
+
+export const DEFAULT_AI_IMAGE_SETTINGS: AiImageSettings = {
+  provider: 'pollinations',
+  openaiModel: 'gpt-image-2.6-sunburst',
+  geminiModel: 'gemini-2.5-flash-image',
+  geminiPaidModel: 'gemini-3.1-flash-image',
+  museCliPath: 'muse-cli',
+  museCliArgs: '',
+  museBrowserAuth: true,
+  museBrowser: 'default',
+  museInstallPackage: 'muse-cli',
+  aspectRatio: '16:9',
+};
+
+export async function saveMuseCliCookies(cookieInput: string): Promise<string> {
+  if (!isTauri()) {
+    throw new Error('웹 미리보기 모드에서는 쿠키 저장을 지원하지 않습니다.');
+  }
+  return await invoke<string>('save_muse_cli_cookies', { cookieInput });
+}
+
+export async function checkMuseCli(cliPath?: string): Promise<MuseCliStatus> {
+  if (!isTauri()) {
+    return { available: false, path: cliPath || 'muse', version: '' };
+  }
+  return await invoke<MuseCliStatus>('check_muse_cli', { cliPath: cliPath ?? null });
+}
+
+export async function installMuseCli(packageName?: string): Promise<MuseCliStatus> {
+  if (!isTauri()) {
+    throw new Error('웹 미리보기 모드에서는 CLI 설치를 지원하지 않습니다.');
+  }
+  return await invoke<MuseCliStatus>('install_muse_cli', { packageName: packageName ?? null });
+}
+
+export async function loginMuseCli(cliPath?: string, browser?: string): Promise<string> {
+  if (!isTauri()) {
+    throw new Error('웹 미리보기 모드에서는 브라우저 로그인 연동을 지원하지 않습니다.');
+  }
+  return await invoke<string>('login_muse_cli', {
+    cliPath: cliPath ?? null,
+    browser: browser ?? null,
+  });
+}
+
+export async function generateAiImage(params: {
+  prompt: string;
+  aspectRatio?: AiImageAspect;
+  settings?: AiImageSettings;
+}): Promise<AiImageGenerateResult> {
+  const cfg = { ...DEFAULT_AI_IMAGE_SETTINGS, ...(params.settings ?? {}) };
+  const aspectRatio = params.aspectRatio ?? cfg.aspectRatio ?? '16:9';
+  if (!isTauri()) {
+    if (cfg.provider === 'pollinations') {
+      let finalPrompt = params.prompt;
+      if (/[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/.test(params.prompt)) {
+        const hasHangul = (s: string) => /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/.test(s);
+        try {
+          const trResp = await fetch(
+            `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ko&tl=en&dt=t&q=${encodeURIComponent(params.prompt)}`
+          );
+          if (trResp.ok) {
+            const trJson = (await trResp.json()) as unknown[][];
+            const translated = (trJson?.[0] as unknown[][] | undefined)
+              ?.map((seg) => (typeof seg?.[0] === 'string' ? seg[0] : ''))
+              .join('')
+              .trim();
+            if (translated && !hasHangul(translated)) finalPrompt = translated;
+          }
+        } catch {
+          // try fallback
+        }
+        if (hasHangul(finalPrompt)) {
+          try {
+            const mmResp = await fetch(
+              `https://api.mymemory.translated.net/get?q=${encodeURIComponent(params.prompt)}&langpair=ko|en`
+            );
+            if (mmResp.ok) {
+              const mmJson = (await mmResp.json()) as { responseData?: { translatedText?: string } };
+              const translated = mmJson?.responseData?.translatedText?.trim();
+              if (translated && !hasHangul(translated)) finalPrompt = translated;
+            }
+          } catch {
+            // fallback to original prompt
+          }
+        }
+      }
+      const dims =
+        aspectRatio === '1:1'
+          ? [1024, 1024]
+          : aspectRatio === '4:3'
+            ? [1024, 768]
+            : aspectRatio === '3:2'
+              ? [1536, 1024]
+              : aspectRatio === '2:3'
+                ? [1024, 1536]
+                : aspectRatio === '9:16'
+                  ? [768, 1344]
+                  : [1280, 720];
+      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt)}?width=${dims[0]}&height=${dims[1]}&nologo=true&model=flux`;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`Pollinations error (${resp.status})`);
+      const blob = await resp.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Failed to read generated image.'));
+        reader.readAsDataURL(blob);
+      });
+      return { dataUrl, provider: 'pollinations', usedPrompt: finalPrompt };
+    }
+    throw new Error('웹 미리보기 모드에서는 Pollinations(무료)만 지원합니다. 데스크톱 앱에서 모든 도구 및 Muse AI CLI를 사용할 수 있습니다.');
+  }
+  return await invoke<AiImageGenerateResult>('generate_ai_image', {
+    request: {
+      provider: cfg.provider,
+      prompt: params.prompt,
+      aspectRatio,
+      openaiApiKey: cfg.openaiApiKey || null,
+      openaiModel: cfg.openaiModel || null,
+      geminiApiKey: cfg.geminiApiKey || null,
+      geminiModel: cfg.geminiModel || null,
+      geminiPaidApiKey: cfg.geminiPaidApiKey || null,
+      geminiPaidModel: cfg.geminiPaidModel || null,
+      stabilityApiKey: cfg.stabilityApiKey || null,
+      pollinationsApiKey: cfg.pollinationsApiKey || null,
+      museCliPath: cfg.museCliPath || null,
+      museCliArgs: cfg.museCliArgs || null,
+      museBrowserAuth: cfg.museBrowserAuth ?? true,
+      museBrowser: cfg.museBrowser || 'default',
+    },
+  });
+}
+
+export interface LibraryImageItem {
+  id: string;
+  name: string;
+  dataUrl: string;
+}
+
+const WEB_LIBRARY_KEY = 'artmaru_image_library';
+
+export async function listLibraryImages(): Promise<LibraryImageItem[]> {
+  if (!isTauri()) {
+    try {
+      const raw = localStorage.getItem(WEB_LIBRARY_KEY);
+      if (raw) return JSON.parse(raw) as LibraryImageItem[];
+    } catch {
+      // ignore
+    }
+    return [];
+  }
+  const rows = await invoke<{ id: string; name: string; dataUrl: string }[]>('list_library_images');
+  return rows.map((r) => ({ id: r.id, name: r.name, dataUrl: r.dataUrl }));
+}
+
+export async function addLibraryImage(name: string, dataUrl: string): Promise<LibraryImageItem> {
+  if (!isTauri()) {
+    const item: LibraryImageItem = {
+      id: `lib-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: name.trim() || '이미지',
+      dataUrl,
+    };
+    const existing = await listLibraryImages();
+    try {
+      localStorage.setItem(WEB_LIBRARY_KEY, JSON.stringify([item, ...existing].slice(0, 30)));
+    } catch {
+      // ignore quota
+    }
+    return item;
+  }
+  const res = await invoke<{ id: string; name: string; dataUrl: string }>('add_library_image', { name, dataUrl });
+  return { id: res.id, name: res.name, dataUrl: res.dataUrl };
+}
+
+export async function deleteLibraryImage(id: string): Promise<void> {
+  if (!isTauri()) {
+    const existing = await listLibraryImages();
+    localStorage.setItem(WEB_LIBRARY_KEY, JSON.stringify(existing.filter((it) => it.id !== id)));
+    return;
+  }
+  await invoke('delete_library_image', { id });
+}
+
+export async function saveImageDataUrlToDisk(suggestedName: string, dataUrl: string): Promise<string | null> {
+  const isJpg = dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg');
+  const format: 'jpg' | 'png' = isJpg ? 'jpg' : 'png';
+  const safeBase = (suggestedName || 'image').replace(/[\\/:*?"<>|]/g, '_').trim() || 'image';
+
+  if (!isTauri()) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `${safeBase}.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return `${safeBase}.${format}`;
+  }
+  const target = await save({
+    title: (await isKoreanLocale()) ? '이미지 저장' : 'Save Image',
+    defaultPath: `${safeBase}.${format}`,
+    filters: [{ name: format.toUpperCase(), extensions: [format] }],
+  });
+  if (!target) return null;
+  await invoke<number>('save_exported_image', { path: target, dataUrl });
+  return target;
 }

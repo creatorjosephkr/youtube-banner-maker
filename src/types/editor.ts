@@ -26,6 +26,8 @@ export type ToolMode =
   | 'penConvertPoint'
   | 'rectangle'
   | 'ellipse'
+  | 'triangle'
+  | 'star'
   | 'line'
   | 'polyline'
   | 'arrow'
@@ -59,13 +61,26 @@ export type MarqueeSelection = MarqueeShape & {
 export type ShapeKind =
   | 'rectangle'
   | 'ellipse'
+  | 'triangle'
+  | 'star'
   | 'line'
   | 'polyline'
   | 'arrow'
   | 'curvedArrow'
   | 'arrowStamp'
   | 'brush';
-export type ArrowStartStyle = 'butt' | 'round' | 'dot';
+export type ArrowStartStyle = 'butt' | 'round' | 'dot' | 'triangle' | 'open' | 'diamond';
+export type LineStyle = 'solid' | 'dashed' | 'dotted' | 'dashDot';
+export type BrushStyle =
+  | 'round'
+  | 'ink'
+  | 'calligraphy'
+  | 'marker'
+  | 'charcoal'
+  | 'chalk'
+  | 'airbrush'
+  | 'dotted'
+  | 'scatter';
 export type StrokeAlign = 'inside' | 'center' | 'outside';
 export type ArrowEndStyle =
   | 'triangle'
@@ -233,12 +248,22 @@ export interface ShapeLayerProps {
   strokeGradient?: GradientConfig;
   strokeAlign?: StrokeAlign;
   dashed: boolean;
+  lineStyle?: LineStyle;
   cornerRadius: number;
   arrowStart: ArrowStartStyle;
   arrowEnd: ArrowEndStyle;
   points?: Point[];       // for polyline / line / arrow / curvedArrow / brush
   curveControl?: Point;   // quadratic/bezier control point in canvas coords
   brushSoftness?: number; // 0..1 softness for brush strokes
+  brushStyle?: BrushStyle; // brush nib/texture preset
+  sides?: number;         // polygon/triangle vertex count (3..24) or star point count (3..24)
+  starInnerRatio?: number; // inner valley radius ratio for star (0.1..0.95)
+  starInnerRadius?: number; // optional separate corner radius for star inner valleys (defaults to cornerRadius)
+  centerOffsetX?: number; // normalized center offset -0.8..0.8 for distorted polygon/star
+  centerOffsetY?: number; // normalized center offset -0.8..0.8 for distorted polygon/star
+  arcStartAngle?: number; // ellipse arc start angle in degrees (default 0)
+  arcSweepAngle?: number; // ellipse arc sweep angle in degrees (1..360, default 360)
+  arcInnerRatio?: number; // ellipse inner hole / donut ratio (0..0.95, default 0)
   stampIcon?: string;     // Lucide arrow icon id for arrowStamp
   stampBgEnabled?: boolean;
   stampBgColor?: string;
@@ -450,6 +475,34 @@ export interface RecentProjectEntry {
 
 export type AppLanguage = 'ko' | 'en';
 
+export type AiImageProvider =
+  | 'pollinations'
+  | 'openai'
+  | 'gemini'
+  | 'gemini_paid'
+  | 'stability'
+  | 'muse_cli';
+
+export type AiImageAspect = '16:9' | '3:2' | '1:1' | '4:3' | '2:3' | '9:16';
+
+export interface AiImageSettings {
+  provider: AiImageProvider;
+  openaiApiKey?: string;
+  openaiModel?: string;
+  geminiApiKey?: string;
+  geminiModel?: string;
+  geminiPaidApiKey?: string;
+  geminiPaidModel?: string;
+  stabilityApiKey?: string;
+  pollinationsApiKey?: string;
+  museCliPath?: string;
+  museCliArgs?: string;
+  museBrowserAuth?: boolean;
+  museBrowser?: 'default' | 'chrome' | 'safari' | 'edge' | 'firefox';
+  museInstallPackage?: string;
+  aspectRatio?: AiImageAspect;
+}
+
 export interface AppSettings {
   theme: 'light' | 'dark';
   language?: AppLanguage;
@@ -463,6 +516,7 @@ export interface AppSettings {
   defaultExportFormat: 'jpg' | 'png';
   defaultJpgQuality: number;
   rembgApiKey?: string;
+  aiImage?: AiImageSettings;
 }
 
 export const defaultChannelLevels = (): ChannelLevels => ({

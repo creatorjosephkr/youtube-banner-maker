@@ -1,28 +1,76 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Image as ImageIcon, X, ZoomIn } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Image as ImageIcon, Plus, Trash2, X, ZoomIn } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { PREVIEW_IMAGE_KEYS, previewImageModules } from '../utils/previewImages';
+import {
+  addLibraryImage,
+  deleteLibraryImage,
+  isTauri,
+  listLibraryImages,
+  pickImagePaths,
+  readFileAsDataUrl,
+  type LibraryImageItem,
+} from '../services/tauriBridge';
 
 const SIDE_PREVIEW_PANEL_W = 560;
 
 interface SampleBgItem {
   key: string;
+  id?: string;
   name: string;
   url: string;
+  isUser?: boolean;
 }
 
 interface SampleBgModalProps {
+  mode?: 'background' | 'layer';
+  initialTab?: 'sample' | 'user';
   onSelect: (name: string, url: string) => void;
   onClose: () => void;
 }
 
-export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose }) => {
+export const SampleBgModal: React.FC<SampleBgModalProps> = ({
+  mode = 'background',
+  initialTab = 'sample',
+  onSelect,
+  onClose,
+}) => {
   const { tr } = useI18n();
-  const [items, setItems] = useState<SampleBgItem[]>([]);
+  const [activeTab, setActiveTab] = useState<'sample' | 'user'>(initialTab);
+  const [sampleItems, setSampleItems] = useState<SampleBgItem[]>([]);
+  const [userItems, setUserItems] = useState<SampleBgItem[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [previewSnapshot, setPreviewSnapshot] = useState<SampleBgItem | null>(null);
   const [zoomedKey, setZoomedKey] = useState<string | null>(null);
   const [imageDims, setImageDims] = useState<Record<string, { w: number; h: number }>>({});
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const items = activeTab === 'user' ? userItems : sampleItems;
+  const applyLabel =
+    mode === 'layer'
+      ? tr('캔버스에 추가', 'Add to Canvas')
+      : tr('배경으로 사용하기', 'Use as Background');
+
+  const refreshUserImages = useCallback(() => {
+    listLibraryImages()
+      .then((list: LibraryImageItem[]) => {
+        setUserItems(
+          list.map((it) => ({
+            key: `user:${it.id}`,
+            id: it.id,
+            name: it.name,
+            url: it.dataUrl,
+            isUser: true,
+          }))
+        );
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshUserImages();
+  }, [refreshUserImages]);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,17 +79,68 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
         const url = await previewImageModules[key]();
         const file = key.split('/').pop() || 'sample';
         const name = file.replace(/\.[^.]+$/, '');
-        return { key, name, url };
+        return { key, name, url, isUser: false };
       })
     )
       .then((loaded) => {
-        if (!cancelled) setItems(loaded);
+        if (!cancelled) setSampleItems(loaded);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const handleUploadUserImages = async () => {
+    if (!isTauri()) {
+      fileInputRef.current?.click();
+      return;
+    }
+    setUploading(true);
+    try {
+      const paths = await pickImagePaths();
+      for (const p of paths) {
+        const dataUrl = await readFileAsDataUrl(p);
+        const name = p.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || tr('이미지', 'Image');
+        await addLibraryImage(name, dataUrl);
+      }
+      if (paths.length > 0) {
+        setActiveTab('user');
+        refreshUserImages();
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleWebFileUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      for (const file of Array.from(files)) {
+        if (!file.type.startsWith('image/')) continue;
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('read failed'));
+          reader.readAsDataURL(file);
+        });
+        await addLibraryImage(file.name.replace(/\.[^.]+$/, ''), dataUrl);
+      }
+      setActiveTab('user');
+      refreshUserImages();
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDeleteUserImage = async (item: SampleBgItem) => {
+    if (!item.id) return;
+    await deleteLibraryImage(item.id);
+    if (selectedKey === item.key) setSelectedKey(null);
+    if (zoomedKey === item.key) setZoomedKey(null);
+    refreshUserImages();
+  };
 
   const selectedItem = useMemo(
     () => (selectedKey ? items.find((it) => it.key === selectedKey) ?? null : null),
@@ -284,13 +383,13 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
                   color: 'var(--text-muted)',
                 }}
               >
-                <span>{tr('이미지 출처: Pixabay', 'Image source: Pixabay')}</span>
+                <span>{shownPreview.isUser ? tr('사용자 등록 이미지', 'My Image') : tr('이미지 출처: Pixabay', 'Image source: Pixabay')}</span>
                 <button
                   type="button"
                   className="btn btn-primary"
                   onClick={() => handleApply(shownPreview)}
                 >
-                  {tr('배경으로 사용하기', 'Use as Background')}
+                  {applyLabel}
                 </button>
               </div>
             </div>
@@ -303,7 +402,8 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
           style={{
             width: 820,
             maxWidth: '94vw',
-            maxHeight: '84vh',
+            height: 628,
+            maxHeight: '88vh',
             flexShrink: 1,
             display: 'flex',
             flexDirection: 'column',
@@ -313,32 +413,107 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
             setSelectedKey(null);
           }}
         >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              handleWebFileUpload(e.target.files);
+              e.target.value = '';
+            }}
+          />
           <div className="modal-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <ImageIcon size={16} color="var(--accent)" />
-              <span>{tr('샘플 배경 선택', 'Choose Sample Background')}</span>
+              <span>{tr('이미지 보관함', 'Image Library')}</span>
               <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 500 }}>
-                {PREVIEW_IMAGE_KEYS.length}
+                {items.length}
               </span>
             </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={uploading}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleUploadUserImages();
+                }}
+              >
+                <Plus size={13} /> {uploading ? tr('등록 중...', 'Adding...') : tr('이미지 등록', 'Add Image')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose();
+                }}
+                title={tr('닫기', 'Close')}
+              >
+                <span>{tr('닫기', 'Close')}</span>
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 14px 0',
+              borderBottom: '1px solid var(--border)',
+              background: 'var(--bg-panel)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
-              className="btn btn-sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                onClose();
+              className={`btn btn-sm ${activeTab === 'sample' ? 'btn-active' : ''}`}
+              style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0, height: 32, padding: '0 14px' }}
+              onClick={() => {
+                setActiveTab('sample');
+                setSelectedKey(null);
               }}
-              title={tr('닫기', 'Close')}
             >
-              <span>{tr('닫기', 'Close')}</span>
-              <X size={14} />
+              {tr('샘플 이미지', 'Sample Images')} ({sampleItems.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${activeTab === 'user' ? 'btn-active' : ''}`}
+              style={{ borderBottomLeftRadius: 0, borderBottomRightRadius: 0, height: 32, padding: '0 14px' }}
+              onClick={() => {
+                setActiveTab('user');
+                setSelectedKey(null);
+              }}
+            >
+              {tr('사용자 등록 이미지', 'My Images')} ({userItems.length})
             </button>
           </div>
 
           <div className="modal-body" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
             {items.length === 0 ? (
-              <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 40, fontSize: 13 }}>
-                {tr('샘플 이미지를 불러오는 중…', 'Loading sample images…')}
+              <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 48, fontSize: 13.5, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                <span>
+                  {activeTab === 'user'
+                    ? tr('등록된 사용자 이미지가 없습니다. [이미지 등록] 버튼이나 캔버스 이미지 우클릭으로 추가해 보세요.', 'No user images yet. Click [Add Image] or right-click a canvas image to save it here.')
+                    : tr('샘플 이미지를 불러오는 중…', 'Loading sample images…')}
+                </span>
+                {activeTab === 'user' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleUploadUserImages();
+                    }}
+                  >
+                    <Plus size={13} /> {tr('이미지 등록하기', 'Upload Image')}
+                  </button>
+                )}
               </div>
             ) : (
               <div
@@ -389,6 +564,37 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
                         loading="lazy"
                         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
+                      {item.isUser && (
+                        <button
+                          type="button"
+                          title={tr('삭제', 'Delete')}
+                          aria-label={tr('삭제', 'Delete')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteUserImage(item);
+                          }}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          style={{
+                            position: 'absolute',
+                            left: 6,
+                            bottom: 6,
+                            width: 26,
+                            height: 26,
+                            borderRadius: 7,
+                            border: '1px solid rgba(255,255,255,0.28)',
+                            background: 'rgba(220, 38, 38, 0.82)',
+                            color: '#FFFFFF',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
+                            backdropFilter: 'blur(4px)',
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         title={tr('크게 보기', 'Zoom preview')}
@@ -433,7 +639,9 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
               {selectedItem
                 ? `${tr('선택됨', 'Selected')}: ${selectedItem.name}`
-                : tr('이미지 출처: 픽사베이(Pixabay)', 'Image source: Pixabay')}
+                : activeTab === 'user'
+                  ? tr('사용자 등록 이미지 및 AI 생성 이미지를 보관합니다.', 'Stores your uploaded and AI-generated images.')
+                  : tr('이미지 출처: 픽사베이(Pixabay)', 'Image source: Pixabay')}
             </span>
             <div style={{ display: 'flex', gap: 8, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
               <button type="button" className="btn btn-sm" onClick={onClose}>
@@ -447,7 +655,7 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
                   if (selectedItem) handleApply(selectedItem);
                 }}
               >
-                {tr('배경으로 사용하기', 'Use as Background')}
+                {applyLabel}
               </button>
             </div>
           </div>
@@ -570,7 +778,7 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
               <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
                 {zoomedIndex >= 0 ? `${zoomedIndex + 1} / ${items.length}` : ''}
                 {zoomedDims ? ` · ${zoomedDims.w} × ${zoomedDims.h} px` : ''}
-                {` · ${tr('이미지 출처: Pixabay', 'Image source: Pixabay')}`}
+                {zoomedItem.isUser ? ` · ${tr('사용자 등록 이미지', 'My Image')}` : ` · ${tr('이미지 출처: Pixabay', 'Image source: Pixabay')}`}
               </span>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn" onClick={() => setZoomedKey(null)}>
@@ -584,7 +792,7 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({ onSelect, onClose 
                     handleApply(zoomedItem);
                   }}
                 >
-                  {tr('배경으로 사용하기', 'Use as Background')}
+                  {applyLabel}
                 </button>
               </div>
             </div>

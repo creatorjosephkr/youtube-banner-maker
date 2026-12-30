@@ -5,7 +5,9 @@ import {
   Circle,
   CircleDashed,
   Crop,
+  FolderOpen,
   Hand,
+  Image as ImageIcon,
   ImagePlus,
   Lasso,
   Minus,
@@ -13,13 +15,19 @@ import {
   Paintbrush,
   PenTool,
   Pentagon,
+  Settings,
+  Shapes,
+  Sparkles,
   Spline,
   Square,
+  Star,
   Sticker,
+  Triangle,
   Type,
   Waypoints,
 } from 'lucide-react';
-import type { ToolMode } from '../types/editor';
+import type { AiImageAspect, AiImageSettings, ToolMode } from '../types/editor';
+import { AI_ASPECT_META, AI_IMAGE_PROVIDERS, DEFAULT_AI_IMAGE_SETTINGS, generateAiImage, getSupportedAiAspects } from '../services/tauriBridge';
 import { isPenTool } from '../utils/penPath';
 import { useI18n } from '../i18n';
 
@@ -27,12 +35,37 @@ interface LeftToolRailProps {
   activeTool: ToolMode;
   onSelectTool: (tool: ToolMode) => void;
   onInsertImage: () => void;
+  onOpenImageLibrary?: () => void;
   onOpenClipart: () => void;
+  aiImageSettings?: AiImageSettings;
+  onInsertGeneratedImage?: (dataUrl: string, prompt: string, usedPrompt?: string | null) => void;
+  onOpenAiSettings?: () => void;
 }
 
 type LassoVariant = 'lasso' | 'polygonalLasso';
 type MarqueeVariant = 'marqueeRect' | 'marqueeEllipse';
 type PenVariant = 'pen' | 'penAddAnchor' | 'penDeleteAnchor' | 'penConvertPoint';
+type ShapeVariant = 'arrow' | 'rectangle' | 'ellipse' | 'triangle' | 'star' | 'line' | 'polyline' | 'curvedArrow';
+
+const SHAPE_OPTIONS: {
+  id: ShapeVariant;
+  labelKo: string;
+  labelEn: string;
+  shortKo: string;
+  shortEn: string;
+  icon: React.ReactNode;
+  titleKo: string;
+  titleEn: string;
+}[] = [
+  { id: 'rectangle', labelKo: '사각형', labelEn: 'Rectangle', shortKo: '사각', shortEn: 'Rect', icon: <Square size={18} />, titleKo: '사각형 그리기', titleEn: 'Draw Rectangle' },
+  { id: 'ellipse', labelKo: '원 / 타원', labelEn: 'Ellipse', shortKo: '원', shortEn: 'Oval', icon: <Circle size={18} />, titleKo: '원/타원 그리기', titleEn: 'Draw Ellipse' },
+  { id: 'triangle', labelKo: '삼각형 / 다각형', labelEn: 'Triangle / Polygon', shortKo: '삼각', shortEn: 'Poly', icon: <Triangle size={18} />, titleKo: '삼각형 그리기 (속성에서 꼭지점·라운드·중심점 조절)', titleEn: 'Draw Triangle / Polygon (Adjust sides, radius & center)' },
+  { id: 'star', labelKo: '별', labelEn: 'Star', shortKo: '별', shortEn: 'Star', icon: <Star size={18} />, titleKo: '별 그리기 (속성에서 꼭지점·라운드·중심점 조절)', titleEn: 'Draw Star (Adjust points, radius & center)' },
+  { id: 'arrow', labelKo: '화살표', labelEn: 'Arrow', shortKo: '화살표', shortEn: 'Arrow', icon: <ArrowUpRight size={19} />, titleKo: '화살표 그리기', titleEn: 'Draw Arrow' },
+  { id: 'curvedArrow', labelKo: '곡선 화살표', labelEn: 'Curved Arrow', shortKo: '곡선', shortEn: 'Curve', icon: <Spline size={18} />, titleKo: '자유 곡선 화살표 그리기', titleEn: 'Draw Curved Arrow' },
+  { id: 'line', labelKo: '선', labelEn: 'Line', shortKo: '선', shortEn: 'Line', icon: <Minus size={19} />, titleKo: '직선 그리기', titleEn: 'Draw Line' },
+  { id: 'polyline', labelKo: '꺾은선', labelEn: 'Polyline', shortKo: '꺾은선', shortEn: 'PolyL', icon: <Waypoints size={18} />, titleKo: '꺾은선 그리기 (더블클릭/Enter 종료)', titleEn: 'Draw Polyline (Double-click / Enter to finish)' },
+];
 
 const PEN_OPTIONS: {
   id: PenVariant;
@@ -154,17 +187,13 @@ const LASSO_OPTIONS: {
   },
 ];
 
-const TOOL_ITEMS: { id: ToolMode | 'image' | 'clipart' | 'divider'; labelKo: string; labelEn: string; icon: React.ReactNode; titleKo: string; titleEn: string }[] = [
+const TOOL_ITEMS: { id: ToolMode | 'image' | 'aiImage' | 'clipart' | 'shapeGroup' | 'divider'; labelKo: string; labelEn: string; icon: React.ReactNode; titleKo: string; titleEn: string }[] = [
   { id: 'select', labelKo: '선택', labelEn: 'Select', icon: <MousePointer2 size={20} />, titleKo: '선택 / 이동 (V)', titleEn: 'Select / Move (V)' },
   { id: 'image', labelKo: '이미지', labelEn: 'Image', icon: <ImagePlus size={20} />, titleKo: '이미지 불러오기', titleEn: 'Import Image' },
+  { id: 'aiImage', labelKo: 'AI 생성', labelEn: 'AI Gen', icon: <Sparkles size={20} />, titleKo: 'AI 이미지 생성 (프롬프트 입력)', titleEn: 'Generate AI Image (Prompt)' },
   { id: 'text', labelKo: '글자', labelEn: 'Text', icon: <Type size={20} />, titleKo: '글자 추가 (T)', titleEn: 'Add Text (T)' },
+  { id: 'shapeGroup', labelKo: '도형', labelEn: 'Shape', icon: <Shapes size={20} />, titleKo: '도형 도구 (클릭하여 종류 선택)', titleEn: 'Shape Tools (Click to choose)' },
   { id: 'clipart', labelKo: '클립', labelEn: 'Clip', icon: <Sticker size={20} />, titleKo: '클립아트 추가 및 사용자 등록', titleEn: 'Add & Upload Clipart' },
-  { id: 'arrow', labelKo: '화살표', labelEn: 'Arrow', icon: <ArrowUpRight size={20} />, titleKo: '화살표 그리기', titleEn: 'Draw Arrow' },
-  { id: 'rectangle', labelKo: '사각', labelEn: 'Rect', icon: <Square size={19} />, titleKo: '사각형 그리기', titleEn: 'Draw Rectangle' },
-  { id: 'ellipse', labelKo: '원', labelEn: 'Oval', icon: <Circle size={19} />, titleKo: '원/타원 그리기', titleEn: 'Draw Ellipse' },
-  { id: 'line', labelKo: '선', labelEn: 'Line', icon: <Minus size={20} />, titleKo: '직선 그리기', titleEn: 'Draw Line' },
-  { id: 'polyline', labelKo: '꺾은선', labelEn: 'Poly', icon: <Waypoints size={19} />, titleKo: '꺾은선 그리기 (더블클릭/Enter 종료)', titleEn: 'Draw Polyline (Double-click / Enter to finish)' },
-  { id: 'curvedArrow', labelKo: '곡선', labelEn: 'Curve', icon: <Spline size={19} />, titleKo: '자유 곡선 화살표 그리기', titleEn: 'Draw Curved Arrow' },
   { id: 'marqueeRect', labelKo: '사각마크', labelEn: 'Marquee', icon: <BoxSelect size={20} />, titleKo: '마크 도구 (클릭하여 종류 선택)', titleEn: 'Marquee Tools (Click to choose)' },
   { id: 'lasso', labelKo: '올가미', labelEn: 'Lasso', icon: <Lasso size={20} />, titleKo: '올가미 도구 (클릭하여 종류 선택)', titleEn: 'Lasso Tools (Click to choose)' },
   { id: 'pen', labelKo: '펜', labelEn: 'Pen', icon: <PenTool size={19} />, titleKo: '펜 경로 따기 (시작점/더블클릭으로 닫기)', titleEn: 'Pen Path Tool (Click start or double-click to close)' },
@@ -178,24 +207,111 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   activeTool,
   onSelectTool,
   onInsertImage,
+  onOpenImageLibrary,
   onOpenClipart,
+  aiImageSettings,
+  onInsertGeneratedImage,
+  onOpenAiSettings,
 }) => {
   const { tr } = useI18n();
+  const [imageMenuOpen, setImageMenuOpen] = useState(false);
+  const [imageMenuPos, setImageMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 60 });
+  const imageBtnRef = useRef<HTMLButtonElement | null>(null);
+  const imageMenuRef = useRef<HTMLDivElement | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiMenuPos, setAiMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 60 });
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiAspect, setAiAspect] = useState<AiImageAspect>(aiImageSettings?.aspectRatio ?? '16:9');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiElapsedSec, setAiElapsedSec] = useState(0);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const aiBtnRef = useRef<HTMLButtonElement | null>(null);
+  const aiMenuRef = useRef<HTMLDivElement | null>(null);
+  const aiInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const aiCfg = { ...DEFAULT_AI_IMAGE_SETTINGS, ...(aiImageSettings ?? {}) };
+  const supportedAspects = getSupportedAiAspects(aiCfg.provider);
+  const activeProviderMeta = AI_IMAGE_PROVIDERS.find((p) => p.id === aiCfg.provider) ?? AI_IMAGE_PROVIDERS[0];
+
+  useEffect(() => {
+    if (!supportedAspects.includes(aiAspect)) {
+      setAiAspect(supportedAspects[0]);
+    }
+  }, [aiCfg.provider]);
+
+  useEffect(() => {
+    if (aiImageSettings?.aspectRatio) setAiAspect(aiImageSettings.aspectRatio);
+  }, [aiImageSettings?.aspectRatio]);
+
+  useEffect(() => {
+    if (aiOpen) {
+      setTimeout(() => aiInputRef.current?.focus(), 40);
+    }
+  }, [aiOpen]);
+
+  useEffect(() => {
+    if (!aiLoading) {
+      setAiElapsedSec(0);
+      return;
+    }
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      setAiElapsedSec((Date.now() - start) / 1000);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [aiLoading]);
+
+  const handleGenerateAi = async () => {
+    const trimmed = aiPrompt.trim();
+    if (!trimmed || aiLoading) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await generateAiImage({
+        prompt: trimmed,
+        aspectRatio: aiAspect,
+        settings: aiCfg,
+      });
+      onInsertGeneratedImage?.(res.dataUrl, trimmed, res.usedPrompt);
+      setAiPrompt('');
+      setAiOpen(false);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const lower = raw.toLowerCase();
+      if (lower.includes('429') || lower.includes('quota') || lower.includes('resource_exhausted') || lower.includes('too many requests')) {
+        setAiError(
+          tr(
+            '무료 사용량이 초과되었습니다. 잠시 후 다시 시도하거나 설정에서 다른 AI 모델·도구를 선택해 주세요.',
+            'Free usage quota exceeded. Please try again later or select another AI model/provider in Settings.'
+          )
+        );
+      } else {
+        setAiError(raw);
+      }
+    } finally {
+      setAiLoading(false);
+    }
+  };
   const [lassoMenuOpen, setLassoMenuOpen] = useState(false);
   const [lastLassoTool, setLastLassoTool] = useState<LassoVariant>('lasso');
   const [marqueeMenuOpen, setMarqueeMenuOpen] = useState(false);
   const [lastMarqueeTool, setLastMarqueeTool] = useState<MarqueeVariant>('marqueeRect');
   const [penMenuOpen, setPenMenuOpen] = useState(false);
   const [lastPenTool, setLastPenTool] = useState<PenVariant>('pen');
+  const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
+  const [lastShapeTool, setLastShapeTool] = useState<ShapeVariant>('rectangle');
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 60 });
   const [marqueeMenuPos, setMarqueeMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 60 });
   const [penMenuPos, setPenMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 60 });
+  const [shapeMenuPos, setShapeMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 60 });
   const lassoBtnRef = useRef<HTMLButtonElement | null>(null);
   const marqueeBtnRef = useRef<HTMLButtonElement | null>(null);
   const penBtnRef = useRef<HTMLButtonElement | null>(null);
+  const shapeBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const marqueeMenuRef = useRef<HTMLDivElement | null>(null);
   const penMenuRef = useRef<HTMLDivElement | null>(null);
+  const shapeMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (activeTool === 'lasso' || activeTool === 'polygonalLasso') {
@@ -207,10 +323,13 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
     if (isPenTool(activeTool)) {
       setLastPenTool(activeTool as PenVariant);
     }
+    if (SHAPE_OPTIONS.some((o) => o.id === activeTool)) {
+      setLastShapeTool(activeTool as ShapeVariant);
+    }
   }, [activeTool]);
 
   useEffect(() => {
-    if (!lassoMenuOpen && !marqueeMenuOpen && !penMenuOpen) return;
+    if (!lassoMenuOpen && !marqueeMenuOpen && !penMenuOpen && !shapeMenuOpen && !aiOpen && !imageMenuOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -219,23 +338,38 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
         marqueeBtnRef.current?.contains(target) ||
         marqueeMenuRef.current?.contains(target) ||
         penBtnRef.current?.contains(target) ||
-        penMenuRef.current?.contains(target)
+        penMenuRef.current?.contains(target) ||
+        shapeBtnRef.current?.contains(target) ||
+        shapeMenuRef.current?.contains(target) ||
+        aiBtnRef.current?.contains(target) ||
+        aiMenuRef.current?.contains(target) ||
+        imageBtnRef.current?.contains(target) ||
+        imageMenuRef.current?.contains(target)
       ) return;
       setLassoMenuOpen(false);
       setMarqueeMenuOpen(false);
       setPenMenuOpen(false);
+      setShapeMenuOpen(false);
+      setImageMenuOpen(false);
+      if (!aiLoading) setAiOpen(false);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setLassoMenuOpen(false);
         setMarqueeMenuOpen(false);
         setPenMenuOpen(false);
+        setShapeMenuOpen(false);
+        setImageMenuOpen(false);
+        if (!aiLoading) setAiOpen(false);
       }
     };
     const closeMenu = () => {
       setLassoMenuOpen(false);
       setMarqueeMenuOpen(false);
       setPenMenuOpen(false);
+      setShapeMenuOpen(false);
+      setImageMenuOpen(false);
+      if (!aiLoading) setAiOpen(false);
     };
     window.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -245,7 +379,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', closeMenu);
     };
-  }, [lassoMenuOpen, marqueeMenuOpen, penMenuOpen]);
+  }, [lassoMenuOpen, marqueeMenuOpen, penMenuOpen, shapeMenuOpen, aiOpen, aiLoading, imageMenuOpen]);
 
   const currentLassoOption = LASSO_OPTIONS.find((opt) => opt.id === lastLassoTool) || LASSO_OPTIONS[0];
   const isLassoActive = activeTool === 'lasso' || activeTool === 'polygonalLasso';
@@ -253,10 +387,24 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   const isMarqueeActive = activeTool === 'marqueeRect' || activeTool === 'marqueeEllipse';
   const currentPenOption = PEN_OPTIONS.find((opt) => opt.id === lastPenTool) || PEN_OPTIONS[0];
   const isPenActive = isPenTool(activeTool);
+  const currentShapeOption = SHAPE_OPTIONS.find((opt) => opt.id === lastShapeTool) || SHAPE_OPTIONS[0];
+  const isShapeActive = SHAPE_OPTIONS.some((o) => o.id === activeTool);
+
+  const handleToggleShapeMenu = () => {
+    setLassoMenuOpen(false);
+    setMarqueeMenuOpen(false);
+    setPenMenuOpen(false);
+    if (shapeBtnRef.current) {
+      const rect = shapeBtnRef.current.getBoundingClientRect();
+      setShapeMenuPos({ top: Math.min(rect.top, window.innerHeight - 360), left: rect.right + 8 });
+    }
+    setShapeMenuOpen((prev) => !prev);
+  };
 
   const handleToggleLassoMenu = () => {
     setMarqueeMenuOpen(false);
     setPenMenuOpen(false);
+    setShapeMenuOpen(false);
     if (lassoBtnRef.current) {
       const rect = lassoBtnRef.current.getBoundingClientRect();
       setMenuPos({ top: rect.top, left: rect.right + 8 });
@@ -267,6 +415,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   const handleToggleMarqueeMenu = () => {
     setLassoMenuOpen(false);
     setPenMenuOpen(false);
+    setShapeMenuOpen(false);
     if (marqueeBtnRef.current) {
       const rect = marqueeBtnRef.current.getBoundingClientRect();
       setMarqueeMenuPos({ top: rect.top, left: rect.right + 8 });
@@ -277,6 +426,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   const handleTogglePenMenu = () => {
     setLassoMenuOpen(false);
     setMarqueeMenuOpen(false);
+    setShapeMenuOpen(false);
     if (penBtnRef.current) {
       const rect = penBtnRef.current.getBoundingClientRect();
       setPenMenuPos({ top: Math.min(rect.top, window.innerHeight - 280), left: rect.right + 8 });
@@ -294,13 +444,102 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
           return (
             <button
               key="image"
+              ref={imageBtnRef}
               type="button"
-              className="tool-btn"
-              onClick={onInsertImage}
-              title={tr(t.titleKo, t.titleEn)}
+              className={`tool-btn ${imageMenuOpen ? 'active' : ''}`}
+              style={{ position: 'relative' }}
+              onClick={() => {
+                setLassoMenuOpen(false);
+                setMarqueeMenuOpen(false);
+                setPenMenuOpen(false);
+                setShapeMenuOpen(false);
+                if (!aiLoading) setAiOpen(false);
+                if (imageBtnRef.current) {
+                  const rect = imageBtnRef.current.getBoundingClientRect();
+                  setImageMenuPos({ top: rect.top, left: rect.right + 8 });
+                }
+                setImageMenuOpen((prev) => !prev);
+              }}
+              title={tr('이미지 보관함 / 이미지 불러오기', 'Image Library / Import Image')}
+              aria-haspopup="menu"
+              aria-expanded={imageMenuOpen}
             >
               {t.icon}
               <span className="tool-label">{tr(t.labelKo, t.labelEn)}</span>
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  right: 3,
+                  bottom: 3,
+                  width: 0,
+                  height: 0,
+                  borderStyle: 'solid',
+                  borderWidth: '0 0 5px 5px',
+                  borderColor: 'transparent transparent currentColor transparent',
+                  opacity: 0.75,
+                }}
+              />
+            </button>
+          );
+        }
+        if (t.id === 'aiImage') {
+          return (
+            <button
+              key="aiImage"
+              ref={aiBtnRef}
+              type="button"
+              className={`tool-btn ${aiOpen ? 'active' : ''}`}
+              onClick={() => {
+                setLassoMenuOpen(false);
+                setMarqueeMenuOpen(false);
+                setPenMenuOpen(false);
+                setShapeMenuOpen(false);
+                setAiError(null);
+                if (aiBtnRef.current) {
+                  const rect = aiBtnRef.current.getBoundingClientRect();
+                  setAiMenuPos({ top: Math.min(rect.top, window.innerHeight - 280), left: rect.right + 8 });
+                }
+                setAiOpen((prev) => !prev);
+              }}
+              title={tr(t.titleKo, t.titleEn)}
+              aria-haspopup="dialog"
+              aria-expanded={aiOpen}
+            >
+              {t.icon}
+              <span className="tool-label">{tr(t.labelKo, t.labelEn)}</span>
+            </button>
+          );
+        }
+        if (t.id === 'shapeGroup') {
+          return (
+            <button
+              key="shape-group"
+              ref={shapeBtnRef}
+              type="button"
+              className={`tool-btn ${isShapeActive || shapeMenuOpen ? 'active' : ''}`}
+              style={{ position: 'relative' }}
+              onClick={handleToggleShapeMenu}
+              title={tr(currentShapeOption.titleKo, currentShapeOption.titleEn)}
+              aria-haspopup="menu"
+              aria-expanded={shapeMenuOpen}
+            >
+              {currentShapeOption.icon}
+              <span className="tool-label">{isShapeActive ? tr(currentShapeOption.shortKo, currentShapeOption.shortEn) : tr('도형', 'Shape')}</span>
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  right: 3,
+                  bottom: 3,
+                  width: 0,
+                  height: 0,
+                  borderStyle: 'solid',
+                  borderWidth: '0 0 5px 5px',
+                  borderColor: 'transparent transparent currentColor transparent',
+                  opacity: 0.75,
+                }}
+              />
             </button>
           );
         }
@@ -430,6 +669,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
               setLassoMenuOpen(false);
               setMarqueeMenuOpen(false);
               setPenMenuOpen(false);
+              setShapeMenuOpen(false);
               onSelectTool(t.id as ToolMode);
             }}
             title={tr(t.titleKo, t.titleEn)}
@@ -439,6 +679,278 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
           </button>
         );
       })}
+
+      {imageMenuOpen && (
+        <div
+          ref={imageMenuRef}
+          role="menu"
+          style={{
+            position: 'fixed',
+            top: imageMenuPos.top,
+            left: imageMenuPos.left,
+            zIndex: 910,
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            padding: 6,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            minWidth: 168,
+            boxShadow: '0 10px 28px rgba(0,0,0,0.35)',
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setImageMenuOpen(false);
+              onOpenImageLibrary?.();
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 9,
+              width: '100%',
+              padding: '8px 10px',
+              borderRadius: 7,
+              border: '1px solid transparent',
+              background: 'transparent',
+              color: 'var(--text-primary)',
+              fontSize: 13.5,
+              fontWeight: 500,
+              cursor: 'pointer',
+              textAlign: 'left',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <ImageIcon size={16} />
+            <span>{tr('이미지 보관함', 'Image Library')}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setImageMenuOpen(false);
+              onInsertImage();
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 9,
+              width: '100%',
+              padding: '8px 10px',
+              borderRadius: 7,
+              border: '1px solid transparent',
+              background: 'transparent',
+              color: 'var(--text-primary)',
+              fontSize: 13.5,
+              fontWeight: 500,
+              cursor: 'pointer',
+              textAlign: 'left',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <FolderOpen size={16} />
+            <span>{tr('이미지 불러오기', 'Import Image')}</span>
+          </button>
+        </div>
+      )}
+
+      {aiOpen && (
+        <div
+          ref={aiMenuRef}
+          role="dialog"
+          style={{
+            position: 'fixed',
+            top: aiMenuPos.top,
+            left: aiMenuPos.left,
+            zIndex: 920,
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 12,
+            padding: 14,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 11,
+            width: 440,
+            maxWidth: 'calc(100vw - 84px)',
+            boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <Sparkles size={16} color="var(--accent)" />
+              <span style={{ fontSize: 15, fontWeight: 700 }}>{tr('AI 이미지 생성', 'AI Image Generation')}</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-icon btn-sm"
+              title={tr('AI 도구 설정 열기', 'Open AI Provider Settings')}
+              onClick={() => {
+                setAiOpen(false);
+                onOpenAiSettings?.();
+              }}
+            >
+              <Settings size={14} />
+            </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-muted)' }}>
+            <span>{tr('사용 도구', 'Provider')}</span>
+            <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+              {tr(activeProviderMeta.labelKo, activeProviderMeta.labelEn)} ({tr(activeProviderMeta.badgeKo, activeProviderMeta.badgeEn)})
+            </span>
+          </div>
+          <div className={`ai-prompt-wrap ${aiLoading ? 'is-generating' : ''}`}>
+            <textarea
+              ref={aiInputRef}
+              className="input"
+              rows={3}
+              value={aiPrompt}
+              disabled={aiLoading}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleGenerateAi();
+                } else if (e.key === 'Escape') {
+                  setAiOpen(false);
+                }
+              }}
+              placeholder={tr('생성할 이미지 프롬프트를 입력하세요... (Enter: 생성)', 'Describe the image to generate... (Enter to submit)')}
+              style={{ width: '100%', resize: 'none', lineHeight: 1.5, fontSize: 14, padding: '10px 12px', display: 'block' }}
+            />
+            {aiLoading && (
+              <div className="ai-aurora-overlay" aria-live="polite">
+                <div className="ai-aurora-content">
+                  <Sparkles size={18} />
+                  <span style={{ fontSize: 14, fontWeight: 700, letterSpacing: 0.2 }}>
+                    {tr('AI 이미지 생성 중...', 'Generating AI Image...')}
+                  </span>
+                  <span style={{ fontSize: 13, fontFamily: 'var(--font-mono)', opacity: 0.94 }}>
+                    {aiElapsedSec.toFixed(1)}s
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${supportedAspects.length}, 1fr)`, gap: 6 }}>
+            {supportedAspects.map((id) => {
+              const meta = AI_ASPECT_META[id];
+              const active = aiAspect === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`btn btn-sm ${active ? 'btn-active' : ''}`}
+                  title={tr(meta.hintKo, meta.hintEn)}
+                  style={{
+                    fontSize: 12.5,
+                    height: 36,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                  }}
+                  disabled={aiLoading}
+                  onClick={() => setAiAspect(id)}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      display: 'inline-block',
+                      width: meta.w,
+                      height: meta.h,
+                      borderRadius: 2,
+                      border: '1.5px solid currentColor',
+                      background: active ? 'currentColor' : 'transparent',
+                      opacity: active ? 0.9 : 0.72,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{id}</span>
+                </button>
+              );
+            })}
+          </div>
+          {aiError && (
+            <div style={{ fontSize: 13, color: 'var(--status-red)', lineHeight: 1.45, wordBreak: 'break-word' }}>
+              {aiError}
+            </div>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', height: 36, fontSize: 14, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+            disabled={aiLoading || !aiPrompt.trim()}
+            onClick={handleGenerateAi}
+          >
+            <Sparkles size={13} />
+            {aiLoading
+              ? tr(`이미지 생성 중... (${aiElapsedSec.toFixed(1)}초)`, `Generating... (${aiElapsedSec.toFixed(1)}s)`)
+              : tr('이미지 생성', 'Generate Image')}
+          </button>
+        </div>
+      )}
+
+      {shapeMenuOpen && (
+        <div
+          ref={shapeMenuRef}
+          role="menu"
+          style={{
+            position: 'fixed',
+            top: shapeMenuPos.top,
+            left: shapeMenuPos.left,
+            zIndex: 900,
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            padding: 6,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 3,
+            minWidth: 185,
+            boxShadow: '0 10px 28px rgba(0,0,0,0.38)',
+          }}
+        >
+          {SHAPE_OPTIONS.map((opt) => {
+            const selected = activeTool === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setLastShapeTool(opt.id);
+                  onSelectTool(opt.id);
+                  setShapeMenuOpen(false);
+                }}
+                title={tr(opt.titleKo, opt.titleEn)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 9,
+                  width: '100%',
+                  padding: '8px 10px',
+                  borderRadius: 7,
+                  border: selected ? '1px solid var(--accent)' : '1px solid transparent',
+                  background: selected ? 'var(--accent-soft, rgba(255,149,0,0.16))' : 'transparent',
+                  color: selected ? 'var(--accent-text)' : 'var(--text-primary)',
+                  fontSize: 13,
+                  fontWeight: selected ? 600 : 500,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {opt.icon}
+                <span>{tr(opt.labelKo, opt.labelEn)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {penMenuOpen && (
         <div

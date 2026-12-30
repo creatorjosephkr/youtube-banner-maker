@@ -24,6 +24,16 @@
   --warn-soft: rgba(245, 158, 11, 0.16);
   --ok: #22c55e;
   --ok-soft: rgba(34, 197, 94, 0.16);
+  --status-green: #4ade80;
+  --status-green-bg: rgba(34, 197, 94, 0.18);
+  --status-green-border: rgba(34, 197, 94, 0.32);
+  --status-blue: #60a5fa;
+  --status-blue-bg: rgba(59, 130, 246, 0.18);
+  --status-purple: #c084fc;
+  --status-purple-bg: rgba(168, 85, 247, 0.2);
+  --status-purple-border: rgba(168, 85, 247, 0.32);
+  --status-red: #f87171;
+  --status-red-bg: rgba(248, 113, 113, 0.16);
 }
 
 [data-theme='dark'] {
@@ -72,6 +82,16 @@
   --text-primary: #18181c;
   --text-secondary: #52525c;
   --text-muted: #7c7c88;
+  --status-green: #15803d;
+  --status-green-bg: rgba(22, 163, 74, 0.14);
+  --status-green-border: rgba(21, 128, 61, 0.35);
+  --status-blue: #1d4ed8;
+  --status-blue-bg: rgba(37, 99, 235, 0.12);
+  --status-purple: #6b21a8;
+  --status-purple-bg: rgba(147, 51, 234, 0.12);
+  --status-purple-border: rgba(107, 33, 168, 0.3);
+  --status-red: #b91c1c;
+  --status-red-bg: rgba(220, 38, 38, 0.12);
   --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.18);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
@@ -1382,4 +1402,96 @@ body.modal-dragging * {
   height: 1px;
   background: var(--border);
   margin: 3px 4px;
+}
+
+/* AI Image Generation Aurora / Hologram Overlay */
+@keyframes ai-aurora-shift {
+  0% {
+    background-position: 0% 50%, 100% 50%;
+    filter: hue-rotate(0deg);
+  }
+  50% {
+    background-position: 100% 35%, 0% 65%;
+    filter: hue-rotate(36deg);
+  }
+  100% {
+    background-position: 0% 50%, 100% 50%;
+    filter: hue-rotate(0deg);
+  }
+}
+
+@keyframes ai-aurora-spin {
+  0% { transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+  50% { transform: translate(-50%, -50%) rotate(180deg) scale(1.15); }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scale(1); }
+}
+
+@keyframes ai-aurora-pulse {
+  0%, 100% { opacity: 0.78; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+.ai-prompt-wrap {
+  position: relative;
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.ai-prompt-wrap.is-generating {
+  box-shadow:
+    0 0 0 1px rgba(125, 211, 252, 0.55),
+    0 0 18px rgba(168, 85, 247, 0.32),
+    0 0 30px rgba(56, 189, 248, 0.22);
+}
+
+.ai-aurora-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  background:
+    linear-gradient(120deg, rgba(56, 189, 248, 0.32), rgba(168, 85, 247, 0.36), rgba(244, 114, 182, 0.3), rgba(52, 211, 153, 0.28)),
+    radial-gradient(circle at 20% 20%, rgba(103, 232, 249, 0.38), transparent 60%);
+  background-size: 240% 240%, 180% 180%;
+  animation: ai-aurora-shift 3.6s ease-in-out infinite;
+  overflow: hidden;
+}
+
+.ai-aurora-overlay::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  height: 240%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(56, 189, 248, 0.28),
+    rgba(192, 132, 252, 0.32),
+    rgba(251, 113, 133, 0.22),
+    rgba(52, 211, 153, 0.28),
+    rgba(56, 189, 248, 0.28)
+  );
+  animation: ai-aurora-spin 5.5s linear infinite;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.ai-aurora-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #f8fafc;
+  text-shadow: 0 1px 6px rgba(15, 23, 42, 0.72);
+  animation: ai-aurora-pulse 1.8s ease-in-out infinite;
 }

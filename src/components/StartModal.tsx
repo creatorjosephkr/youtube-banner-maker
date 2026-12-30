@@ -34,7 +34,7 @@ interface StartModalProps {
   recentProjects: RecentProjectEntry[];
   customTemplates?: CustomTemplateItem[];
   defaultCanvasColor?: string;
-  onCreateDoc: (doc: BannerDocument) => void;
+  onCreateDoc: (doc: BannerDocument, isBlank?: boolean) => void;
   onOpenFile: () => void;
   onOpenRecent: (path: string) => void;
   onRenameRecent: (path: string, newName: string) => Promise<void>;
@@ -987,7 +987,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                   style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13 }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onCreateDoc(createBlankBanner(undefined, defaultCanvasColor));
+                    onCreateDoc(createBlankBanner(undefined, defaultCanvasColor), true);
                     onClose();
                   }}
                 >
@@ -1173,7 +1173,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                   style={{ borderColor: 'var(--accent)', color: 'var(--accent-text)', fontWeight: 600 }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onCreateDoc(createBlankBanner(undefined, defaultCanvasColor));
+                    onCreateDoc(createBlankBanner(undefined, defaultCanvasColor), true);
                     onClose();
                   }}
                 >

@@ -13,6 +13,8 @@ import type {
 import { applyAdjustmentsToCanvas, hasNonDefaultPixelAdjustments } from './imageAdjust';
 import { hasShapeImageAdjustments, processShapeImageToCanvas } from './shapeImageAdjust';
 import { clamp, parseColor, rgbaToCss, rgbaToHex } from './color';
+import { drawBrushStroke } from './brush';
+import { getPolygonVertices, getStarCornerRadii, getStarVertices, traceEllipseArcPath, traceRoundedPolygonPath } from './shapeGeometry';
 import { getArrowStampDef } from '../data/arrowStamps';
 import {
   computePerspectiveWarpBounds,
@@ -464,7 +466,33 @@ function drawImageLayer(
   ctx.restore();
 }
 
-function arrowHeadPullback(style: ShapeLayerProps['arrowEnd'], size: number, lineWidth: number): number {
+function getLineDashPattern(style: NonNullable<ShapeLayerProps['lineStyle']>, lineW: number): number[] {
+  switch (style) {
+    case 'dashed':
+      return [lineW * 2.8, lineW * 1.6];
+    case 'dotted':
+      return [0.1, Math.max(lineW * 1.85, 3)];
+    case 'dashDot':
+      return [lineW * 3, lineW * 1.4, 0.1, lineW * 1.4];
+    default:
+      return [];
+  }
+}
+
+function sampleQuadraticPoints(p0: Point, cp: Point, p1: Point, segments = 32): Point[] {
+  const out: Point[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const inv = 1 - t;
+    out.push({
+      x: inv * inv * p0.x + 2 * inv * t * cp.x + t * t * p1.x,
+      y: inv * inv * p0.y + 2 * inv * t * cp.y + t * t * p1.y,
+    });
+  }
+  return out;
+}
+
+function arrowHeadPullback(style: ShapeLayerProps['arrowEnd'] | ShapeLayerProps['arrowStart'], size: number, lineWidth: number): number {
   switch (style) {
     case 'triangle':
       return size * 0.72;
@@ -551,7 +579,7 @@ function drawShapeLayer(
   const props = layer.props;
   ctx.save();
 
-  if (props.kind === 'rectangle' || props.kind === 'ellipse') {
+  if (props.kind === 'rectangle' || props.kind === 'ellipse' || props.kind === 'triangle' || props.kind === 'star') {
     ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
     ctx.rotate((layer.rotation * Math.PI) / 180);
     const dx = -layer.width / 2;
@@ -561,18 +589,49 @@ function drawShapeLayer(
       if (props.kind === 'rectangle') {
         const r = props.cornerRadius > 0 ? Math.max(0, props.cornerRadius + expand) : 0;
         roundRectPath(target, dx - expand, dy - expand, layer.width + expand * 2, layer.height + expand * 2, r);
-      } else {
-        target.beginPath();
-        target.ellipse(
+      } else if (props.kind === 'ellipse') {
+        const sweep = props.arcSweepAngle ?? 360;
+        const ir = props.arcInnerRatio ?? 0;
+        traceEllipseArcPath(
+          target,
           0,
           0,
           Math.max(1, layer.width / 2 + expand),
           Math.max(1, layer.height / 2 + expand),
-          0,
-          0,
-          Math.PI * 2
+          props.arcStartAngle ?? 0,
+          sweep,
+          ir,
+          props.cornerRadius > 0 ? props.cornerRadius + expand * 0.5 : 0,
+          props.centerOffsetX ?? 0,
+          props.centerOffsetY ?? 0
         );
-        target.closePath();
+      } else if (props.kind === 'triangle') {
+        const pts = getPolygonVertices(
+          dx - expand,
+          dy - expand,
+          Math.max(2, layer.width + expand * 2),
+          Math.max(2, layer.height + expand * 2),
+          props.sides ?? 3,
+          props.centerOffsetX ?? 0,
+          props.centerOffsetY ?? 0
+        );
+        traceRoundedPolygonPath(target, pts, props.cornerRadius > 0 ? props.cornerRadius + expand * 0.5 : 0);
+      } else {
+        const sides = props.sides ?? 5;
+        const pts = getStarVertices(
+          dx - expand,
+          dy - expand,
+          Math.max(2, layer.width + expand * 2),
+          Math.max(2, layer.height + expand * 2),
+          sides,
+          props.starInnerRatio ?? 0.45,
+          props.centerOffsetX ?? 0,
+          props.centerOffsetY ?? 0
+        );
+        const outerR = props.cornerRadius > 0 ? props.cornerRadius + expand * 0.5 : 0;
+        const innerBase = props.starInnerRadius ?? 0;
+        const innerR = innerBase > 0 ? innerBase + expand * 0.5 : 0;
+        traceRoundedPolygonPath(target, pts, getStarCornerRadii(sides, outerR, innerR));
       }
     };
     const defineShapePath = () => defineShapePathOn(ctx, 0);
@@ -729,9 +788,22 @@ function drawShapeLayer(
             layer.height + props.strokeWidth,
             r
           );
+        } else if (props.kind === 'ellipse') {
+          traceEllipseArcPath(
+            ctx,
+            0,
+            0,
+            layer.width / 2 + half,
+            layer.height / 2 + half,
+            props.arcStartAngle ?? 0,
+            props.arcSweepAngle ?? 360,
+            props.arcInnerRatio ?? 0,
+            props.cornerRadius > 0 ? props.cornerRadius + half * 0.5 : 0,
+            props.centerOffsetX ?? 0,
+            props.centerOffsetY ?? 0
+          );
         } else {
-          ctx.beginPath();
-          ctx.ellipse(0, 0, layer.width / 2 + half, layer.height / 2 + half, 0, 0, Math.PI * 2);
+          defineShapePathOn(ctx, half);
         }
         ctx.lineWidth = props.strokeWidth;
         if (props.dashed) ctx.setLineDash([props.strokeWidth * 2.5, props.strokeWidth * 1.5]);
@@ -774,32 +846,12 @@ function drawShapeLayer(
         h: Math.max(1, maxY - minY + pad * 2),
       });
     }
-    ctx.strokeStyle = brushStyle;
-    ctx.fillStyle = brushStyle;
-    ctx.lineWidth = Math.max(1, props.strokeWidth);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if ((props.brushSoftness ?? 0.35) > 0) {
-      const blurPx = Math.max(1, props.strokeWidth * (props.brushSoftness ?? 0.35) * 0.45);
-      ctx.filter = `blur(${blurPx}px)`;
-    }
-    if (strokePts.length === 1) {
-      ctx.beginPath();
-      ctx.arc(strokePts[0].x, strokePts[0].y, Math.max(1, props.strokeWidth / 2), 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(strokePts[0].x, strokePts[0].y);
-      for (let i = 1; i < strokePts.length - 1; i++) {
-        const mx = (strokePts[i].x + strokePts[i + 1].x) / 2;
-        const my = (strokePts[i].y + strokePts[i + 1].y) / 2;
-        ctx.quadraticCurveTo(strokePts[i].x, strokePts[i].y, mx, my);
-      }
-      const last = strokePts[strokePts.length - 1];
-      ctx.lineTo(last.x, last.y);
-      ctx.stroke();
-    }
-    ctx.filter = 'none';
+    drawBrushStroke(ctx, strokePts, {
+      style: props.brushStyle ?? 'round',
+      strokeWidth: Math.max(1, props.strokeWidth),
+      softness: props.brushSoftness ?? 0.35,
+      paint: brushStyle,
+    });
     ctx.restore();
     return;
   }
@@ -903,8 +955,19 @@ function drawShapeLayer(
 
   const lineW = Math.max(1, props.strokeWidth);
   const headSize = Math.max(20, props.strokeWidth * 4.2);
-  const hasArrowEnd = props.kind === 'arrow' || props.kind === 'curvedArrow' || (props.kind === 'polyline' && props.arrowEnd !== 'none');
+  const hasArrowEnd =
+    props.kind === 'arrow' ||
+    props.kind === 'curvedArrow' ||
+    ((props.kind === 'polyline' || props.kind === 'line') && props.arrowEnd !== 'none');
+  const effectiveLineStyle = props.lineStyle ?? (props.dashed ? 'dashed' : 'solid');
+  const isDashedOrDotted = effectiveLineStyle !== 'solid';
   const pullback = hasArrowEnd ? arrowHeadPullback(props.arrowEnd, headSize, lineW) : 0;
+  const startHasHead =
+    props.arrowStart === 'triangle' || props.arrowStart === 'open' || props.arrowStart === 'diamond' || props.arrowStart === 'dot';
+  const startPullback =
+    props.arrowStart === 'triangle' || props.arrowStart === 'open' || props.arrowStart === 'diamond'
+      ? arrowHeadPullback(props.arrowStart, headSize, lineW)
+      : 0;
 
   const allPathPts = props.kind === 'curvedArrow' && props.curveControl ? [...pts, props.curveControl] : pts;
   let pathMinX = Infinity, pathMaxX = -Infinity, pathMinY = Infinity, pathMaxY = -Infinity;
@@ -933,9 +996,11 @@ function drawShapeLayer(
         : props.strokeColor;
     target.strokeStyle = strokeColor;
     target.lineWidth = lineW;
-    target.lineCap = hasArrowEnd ? 'butt' : (props.arrowStart === 'round' ? 'round' : 'butt');
+    const isDottedCap = effectiveLineStyle === 'dotted' || effectiveLineStyle === 'dashDot';
+    target.lineCap = isDottedCap ? 'round' : (hasArrowEnd || startHasHead ? 'butt' : (props.arrowStart === 'round' ? 'round' : 'butt'));
     target.lineJoin = 'round';
-    if (props.dashed) target.setLineDash([lineW * 2.5, lineW * 1.5]);
+    target.setLineDash(getLineDashPattern(effectiveLineStyle, lineW));
+    const useBrush = Boolean(props.brushStyle && props.brushStyle !== 'round');
 
     if (props.kind === 'curvedArrow') {
       const p0 = pts[0];
@@ -944,32 +1009,84 @@ function drawShapeLayer(
         x: (p0.x + p1.x) / 2,
         y: (p0.y + p1.y) / 2 - Math.min(180, Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.3),
       };
+      const startAngle =
+        Math.hypot(cp.x - p0.x, cp.y - p0.y) > 0.5
+          ? Math.atan2(cp.y - p0.y, cp.x - p0.x)
+          : Math.atan2(p1.y - p0.y, p1.x - p0.x);
       const endAngle = Math.atan2(p1.y - cp.y, p1.x - cp.x);
+      const strokeStart =
+        startPullback > 0
+          ? { x: p0.x + Math.cos(startAngle) * startPullback, y: p0.y + Math.sin(startAngle) * startPullback }
+          : p0;
       const strokeEnd =
         pullback > 0
           ? { x: p1.x - Math.cos(endAngle) * pullback, y: p1.y - Math.sin(endAngle) * pullback }
           : p1;
-      target.beginPath();
-      target.moveTo(p0.x, p0.y);
-      target.quadraticCurveTo(cp.x, cp.y, strokeEnd.x, strokeEnd.y);
-      target.stroke();
-      target.setLineDash([]);
-      drawArrowHead(target, p1, endAngle, props.arrowEnd, headSize, strokeColor, lineW);
+      if (useBrush) {
+        target.setLineDash([]);
+        const sampled = sampleQuadraticPoints(strokeStart, cp, strokeEnd, 36);
+        drawBrushStroke(target, sampled, {
+          style: props.brushStyle,
+          strokeWidth: lineW,
+          softness: props.brushSoftness ?? 0.1,
+          paint: strokeColor,
+        });
+      } else {
+        target.beginPath();
+        target.moveTo(strokeStart.x, strokeStart.y);
+        target.quadraticCurveTo(cp.x, cp.y, strokeEnd.x, strokeEnd.y);
+        target.stroke();
+        target.setLineDash([]);
+      }
+      if (hasArrowEnd && props.arrowStart === 'round' && !isDashedOrDotted && !useBrush) {
+        target.fillStyle = strokeColor;
+        target.beginPath();
+        target.arc(p0.x, p0.y, lineW / 2, startAngle + Math.PI / 2, startAngle - Math.PI / 2, false);
+        target.closePath();
+        target.fill();
+      }
+      if (hasArrowEnd) {
+        drawArrowHead(target, p1, endAngle, props.arrowEnd, headSize, strokeColor, lineW);
+      }
       if (props.arrowStart === 'dot') {
         target.fillStyle = strokeColor;
         target.beginPath();
         target.arc(p0.x, p0.y, Math.max(6, props.strokeWidth * 1.4), 0, Math.PI * 2);
         target.fill();
+      } else if (props.arrowStart === 'triangle' || props.arrowStart === 'open' || props.arrowStart === 'diamond') {
+        drawArrowHead(target, p0, startAngle + Math.PI, props.arrowStart, headSize, strokeColor, lineW);
       }
     } else {
-      target.beginPath();
-      target.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length - 1; i++) {
-        target.lineTo(pts[i].x, pts[i].y);
+      const renderPts = pts.slice();
+      const dupThreshold = Math.max(2, lineW * 0.35);
+      while (
+        renderPts.length > 2 &&
+        Math.hypot(
+          renderPts[renderPts.length - 1].x - renderPts[renderPts.length - 2].x,
+          renderPts[renderPts.length - 1].y - renderPts[renderPts.length - 2].y
+        ) < dupThreshold
+      ) {
+        renderPts.pop();
       }
-      const lastIdx = pts.length - 1;
-      const prev = pts[lastIdx - 1];
-      const endPt = pts[lastIdx];
+      const p0 = renderPts[0];
+      const nextAfterStart = renderPts[1];
+      const firstSegLen = Math.hypot(nextAfterStart.x - p0.x, nextAfterStart.y - p0.y);
+      let startAngle = Math.atan2(nextAfterStart.y - p0.y, nextAfterStart.x - p0.x);
+      for (let i = 1; i < renderPts.length; i++) {
+        if (Math.hypot(renderPts[i].x - p0.x, renderPts[i].y - p0.y) > 0.5) {
+          startAngle = Math.atan2(renderPts[i].y - p0.y, renderPts[i].x - p0.x);
+          break;
+        }
+      }
+      const effStartPull = startPullback > 0 ? Math.min(startPullback, Math.max(0, firstSegLen - 1)) : 0;
+      const strokeStart =
+        effStartPull > 0
+          ? { x: p0.x + Math.cos(startAngle) * effStartPull, y: p0.y + Math.sin(startAngle) * effStartPull }
+          : p0;
+
+      const lastIdx = renderPts.length - 1;
+      const prev = renderPts[lastIdx - 1];
+      const endPt = renderPts[lastIdx];
       const segLen = Math.hypot(endPt.x - prev.x, endPt.y - prev.y);
       const angle = Math.atan2(endPt.y - prev.y, endPt.x - prev.x);
       const effPull = pullback > 0 ? Math.min(pullback, Math.max(0, segLen - 1)) : 0;
@@ -977,11 +1094,16 @@ function drawShapeLayer(
         effPull > 0
           ? { x: endPt.x - Math.cos(angle) * effPull, y: endPt.y - Math.sin(angle) * effPull }
           : endPt;
-      target.lineTo(strokeEnd.x, strokeEnd.y);
-      if (props.kind === 'polyline' && props.fillEnabled && pts.length >= 3) {
+
+      if (props.kind === 'polyline' && props.fillEnabled && renderPts.length >= 3) {
         target.save();
         if (!isSilhouette) {
           target.globalAlpha = layer.opacity * (props.fillOpacity ?? 1);
+        }
+        target.beginPath();
+        target.moveTo(renderPts[0].x, renderPts[0].y);
+        for (let i = 1; i < renderPts.length; i++) {
+          target.lineTo(renderPts[i].x, renderPts[i].y);
         }
         target.closePath();
         target.fillStyle = isSilhouette
@@ -992,14 +1114,41 @@ function drawShapeLayer(
         target.fill();
         target.restore();
       }
-      target.stroke();
-      target.setLineDash([]);
 
+      if (useBrush) {
+        target.setLineDash([]);
+        const brushPts = [strokeStart, ...renderPts.slice(1, lastIdx), strokeEnd];
+        drawBrushStroke(target, brushPts, {
+          style: props.brushStyle,
+          strokeWidth: lineW,
+          softness: props.brushSoftness ?? 0.1,
+          paint: strokeColor,
+        });
+      } else {
+        target.beginPath();
+        target.moveTo(strokeStart.x, strokeStart.y);
+        for (let i = 1; i < renderPts.length - 1; i++) {
+          target.lineTo(renderPts[i].x, renderPts[i].y);
+        }
+        target.lineTo(strokeEnd.x, strokeEnd.y);
+        target.stroke();
+        target.setLineDash([]);
+      }
+
+      if (hasArrowEnd && props.arrowStart === 'round' && !isDashedOrDotted && !useBrush) {
+        target.fillStyle = strokeColor;
+        target.beginPath();
+        target.arc(p0.x, p0.y, lineW / 2, startAngle + Math.PI / 2, startAngle - Math.PI / 2, false);
+        target.closePath();
+        target.fill();
+      }
       if (props.arrowStart === 'dot') {
         target.fillStyle = strokeColor;
         target.beginPath();
-        target.arc(pts[0].x, pts[0].y, Math.max(6, props.strokeWidth * 1.4), 0, Math.PI * 2);
+        target.arc(p0.x, p0.y, Math.max(6, props.strokeWidth * 1.4), 0, Math.PI * 2);
         target.fill();
+      } else if (props.arrowStart === 'triangle' || props.arrowStart === 'open' || props.arrowStart === 'diamond') {
+        drawArrowHead(target, p0, startAngle + Math.PI, props.arrowStart, headSize, strokeColor, lineW);
       }
       if (hasArrowEnd) {
         drawArrowHead(target, endPt, angle, props.arrowEnd, headSize, strokeColor, lineW);

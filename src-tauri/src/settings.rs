@@ -39,6 +39,8 @@ pub struct AppSettings {
     pub default_export_format: String, // "jpg" | "png"
     pub default_jpg_quality: u8,
     pub rembg_api_key: String,
+    #[serde(default)]
+    pub ai_image: Option<serde_json::Value>,
 }
 
 impl Default for AppSettings {
@@ -68,6 +70,7 @@ impl Default for AppSettings {
             default_export_format: "jpg".to_string(),
             default_jpg_quality: 92,
             rembg_api_key: String::new(),
+            ai_image: None,
         }
     }
 }
