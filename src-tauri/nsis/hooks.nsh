@@ -4,6 +4,14 @@
 !define MUI_HEADERIMAGE_BITMAP_STRETCH AspectFitHeight
 !define MUI_HEADERIMAGE_UNBITMAP_STRETCH AspectFitHeight
 
+; Disable Tauri's Finish-page desktop shortcut checkbox so it never creates a
+; duplicate English "ArtMaru.lnk" shortcut AFTER NSIS_HOOK_POSTINSTALL runs.
+!macro NSIS_HOOK_PREFINISHPAGE
+  !undef MUI_FINISHPAGE_SHOWREADME
+  !undef MUI_FINISHPAGE_SHOWREADME_TEXT
+  !undef MUI_FINISHPAGE_SHOWREADME_FUNCTION
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; Detect Windows UI language: primary language ID 0x12 (18) = Korean
   StrCpy $R1 "ArtMaru"
@@ -18,7 +26,10 @@
     StrCpy $R1 "아트마루"
   ${EndIf}
 
-  ; Remove both English and Korean shortcuts across current user and all users
+  ; Display installed app name in Korean in Windows Settings / Control Panel
+  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "아트마루"
+
+  ; Remove both English and Korean shortcuts across all users and current user
   ; so only a single shortcut matching the system language remains
   SetShellVarContext all
   Delete "$DESKTOP\${PRODUCTNAME}.lnk"
@@ -36,6 +47,7 @@
   Delete "$SMPROGRAMS\ArtMaru.lnk"
   Delete "$SMPROGRAMS\아트마루.lnk"
 
+  ; Create only the single localized shortcut matching the system language
   CreateShortcut "$DESKTOP\$R1.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "" "$INSTDIR\${MAINBINARYNAME}.exe" 0
   !insertmacro SetLnkAppUserModelId "$DESKTOP\$R1.lnk"
 
