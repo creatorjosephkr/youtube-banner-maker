@@ -5,31 +5,55 @@
 !define MUI_HEADERIMAGE_UNBITMAP_STRETCH AspectFitHeight
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; Replace English desktop shortcut with a single Korean desktop shortcut ("아트마루")
-  IfFileExists "$DESKTOP\${PRODUCTNAME}.lnk" 0 +2
-    Delete "$DESKTOP\${PRODUCTNAME}.lnk"
-  IfFileExists "$DESKTOP\ArtMaru.lnk" 0 +2
-    Delete "$DESKTOP\ArtMaru.lnk"
-  IfFileExists "$DESKTOP\아트마루.lnk" 0 +2
-    Delete "$DESKTOP\아트마루.lnk"
-  CreateShortcut "$DESKTOP\아트마루.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "" "$INSTDIR\${MAINBINARYNAME}.exe" 0
-  !insertmacro SetLnkAppUserModelId "$DESKTOP\아트마루.lnk"
+  ; Detect Windows UI language: primary language ID 0x12 (18) = Korean
+  StrCpy $R1 "ArtMaru"
+  System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+  IntOp $0 $0 & 0x03FF
+  ${If} $0 == 18
+    StrCpy $R1 "아트마루"
+  ${EndIf}
 
-  ; Replace English Start Menu shortcut with Korean Start Menu shortcut ("아트마루")
-  IfFileExists "$SMPROGRAMS\${PRODUCTNAME}.lnk" 0 +2
-    Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
-  IfFileExists "$SMPROGRAMS\ArtMaru.lnk" 0 +2
-    Delete "$SMPROGRAMS\ArtMaru.lnk"
-  IfFileExists "$SMPROGRAMS\아트마루.lnk" 0 +2
-    Delete "$SMPROGRAMS\아트마루.lnk"
-  CreateShortcut "$SMPROGRAMS\아트마루.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "" "$INSTDIR\${MAINBINARYNAME}.exe" 0
-  !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\아트마루.lnk"
+  ; Also treat installer Korean language selection (1042) as Korean
+  ${If} $LANGUAGE == 1042
+    StrCpy $R1 "아트마루"
+  ${EndIf}
+
+  ; Remove both English and Korean shortcuts across current user and all users
+  ; so only a single shortcut matching the system language remains
+  SetShellVarContext all
+  Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+  Delete "$DESKTOP\ArtMaru.lnk"
+  Delete "$DESKTOP\아트마루.lnk"
+  Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  Delete "$SMPROGRAMS\ArtMaru.lnk"
+  Delete "$SMPROGRAMS\아트마루.lnk"
+
+  SetShellVarContext current
+  Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+  Delete "$DESKTOP\ArtMaru.lnk"
+  Delete "$DESKTOP\아트마루.lnk"
+  Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  Delete "$SMPROGRAMS\ArtMaru.lnk"
+  Delete "$SMPROGRAMS\아트마루.lnk"
+
+  CreateShortcut "$DESKTOP\$R1.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "" "$INSTDIR\${MAINBINARYNAME}.exe" 0
+  !insertmacro SetLnkAppUserModelId "$DESKTOP\$R1.lnk"
+
+  CreateShortcut "$SMPROGRAMS\$R1.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "" "$INSTDIR\${MAINBINARYNAME}.exe" 0
+  !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\$R1.lnk"
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  ; Remove Korean desktop & Start Menu shortcuts on uninstall
-  IfFileExists "$DESKTOP\아트마루.lnk" 0 +2
-    Delete "$DESKTOP\아트마루.lnk"
-  IfFileExists "$SMPROGRAMS\아트마루.lnk" 0 +2
-    Delete "$SMPROGRAMS\아트마루.lnk"
+  ; Remove both Korean and English desktop & Start Menu shortcuts on uninstall
+  SetShellVarContext current
+  Delete "$DESKTOP\아트마루.lnk"
+  Delete "$DESKTOP\ArtMaru.lnk"
+  Delete "$SMPROGRAMS\아트마루.lnk"
+  Delete "$SMPROGRAMS\ArtMaru.lnk"
+
+  SetShellVarContext all
+  Delete "$DESKTOP\아트마루.lnk"
+  Delete "$DESKTOP\ArtMaru.lnk"
+  Delete "$SMPROGRAMS\아트마루.lnk"
+  Delete "$SMPROGRAMS\ArtMaru.lnk"
 !macroend
