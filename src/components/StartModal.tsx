@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookmarkPlus, ChevronLeft, ChevronRight, Clock, FilePlus2, FolderCog, FolderOpen, LayoutTemplate, Plus, Power, Trash2, X, ZoomIn } from 'lucide-react';
-import { createBlankBanner, STARTER_TEMPLATES, type StarterTemplate } from '../data/starterTemplates';
+import { ArrowLeft, BookmarkPlus, ChevronLeft, ChevronRight, Clock, FilePlus2, FolderCog, FolderOpen, LayoutTemplate, Plus, Power, Trash2, UserCircle2, X, ZoomIn } from 'lucide-react';
+import { createBlankBanner, createBlankProfile, STARTER_TEMPLATES, type StarterTemplate } from '../data/starterTemplates';
 import { renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureDocumentFontsLoaded } from '../utils/fontLoader';
-import type { BannerDocument, RecentProjectEntry } from '../types/editor';
+import { isProfileDocument, type BannerDocument, type RecentProjectEntry } from '../types/editor';
 import { getTemplateCategoryLabel, getTemplateDescLabel, getTemplateNameLabel, useI18n } from '../i18n';
 import { isTauri, loadCustomTemplate, loadProjectFile, type CustomTemplateItem } from '../services/tauriBridge';
 import { ProjectManagerModal } from './ProjectManagerModal';
@@ -116,6 +116,8 @@ export const StartModal: React.FC<StartModalProps> = ({
 }) => {
   const { lang, tr } = useI18n();
   const [step, setStep] = useState<StartModalStep>(initialStep);
+  const [recentTab, setRecentTab] = useState<'banner' | 'profile'>('banner');
+  const [detectedProfileMap, setDetectedProfileMap] = useState<Record<string, boolean>>({});
   const [managerOpen, setManagerOpen] = useState(false);
   const [selectedRecentPath, setSelectedRecentPath] = useState<string | null>(null);
   const [recentPreviewSnapshot, setRecentPreviewSnapshot] = useState<RecentProjectEntry | null>(null);
@@ -229,7 +231,57 @@ export const StartModal: React.FC<StartModalProps> = ({
     },
     [filteredTemplates, zoomedIndex]
   );
-  const recentList = recentProjects.slice(0, 8);
+  // Detect document kind (banner vs profile) for legacy recent entries without documentKind
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    const unknownEntries = recentProjects.filter(
+      (rp) => !rp.documentKind && detectedProfileMap[rp.path] === undefined
+    );
+    if (unknownEntries.length === 0) return;
+    Promise.all(
+      unknownEntries.map(async (rp) => {
+        try {
+          const res = await loadProjectFile(rp.path);
+          const parsed = JSON.parse(res.manifestJson) as BannerDocument;
+          return [rp.path, isProfileDocument(parsed)] as const;
+        } catch {
+          return [rp.path, false] as const;
+        }
+      })
+    ).then((pairs) => {
+      if (cancelled) return;
+      setDetectedProfileMap((prev) => {
+        const next = { ...prev };
+        for (const [p, isProf] of pairs) {
+          next[p] = isProf;
+        }
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [recentProjects, detectedProfileMap]);
+
+  const isRecentProfile = useCallback(
+    (rp: RecentProjectEntry) => {
+      if (rp.documentKind === 'profile') return true;
+      if (rp.documentKind === 'banner') return false;
+      return Boolean(detectedProfileMap[rp.path]);
+    },
+    [detectedProfileMap]
+  );
+
+  const bannerRecentProjects = useMemo(
+    () => recentProjects.filter((rp) => !isRecentProfile(rp)),
+    [recentProjects, isRecentProfile]
+  );
+  const profileRecentProjects = useMemo(
+    () => recentProjects.filter((rp) => isRecentProfile(rp)),
+    [recentProjects, isRecentProfile]
+  );
+  const recentList = (recentTab === 'profile' ? profileRecentProjects : bannerRecentProjects).slice(0, 8);
   const selectedRecent = useMemo(
     () => (selectedRecentPath ? recentList.find((rp) => rp.path === selectedRecentPath) ?? null : null),
     [recentList, selectedRecentPath]
@@ -279,16 +331,19 @@ export const StartModal: React.FC<StartModalProps> = ({
     if (isTauri()) {
       const renderHiRes = (doc: BannerDocument) => {
         if (cancelled) return;
+        const isProf = isProfileDocument(doc);
+        const tw = isProf ? 1080 : ZOOM_W;
+        const th = isProf ? 1080 : ZOOM_H;
         const canvas = document.createElement('canvas');
-        canvas.width = ZOOM_W;
-        canvas.height = ZOOM_H;
+        canvas.width = tw;
+        canvas.height = th;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, ZOOM_W, ZOOM_H);
+        ctx.clearRect(0, 0, tw, th);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.scale(ZOOM_W / doc.width, ZOOM_H / doc.height);
+        ctx.scale(tw / doc.width, th / doc.height);
         renderDocumentToCanvas(ctx, doc, {
           includeChecker: false,
           onAssetLoad: () => {
@@ -338,16 +393,19 @@ export const StartModal: React.FC<StartModalProps> = ({
 
     const renderSide = (doc: BannerDocument) => {
       if (cancelled) return;
+      const isProf = isProfileDocument(doc);
+      const tw = isProf ? 720 : SIDE_PREVIEW_W;
+      const th = isProf ? 720 : SIDE_PREVIEW_H;
       const canvas = document.createElement('canvas');
-      canvas.width = SIDE_PREVIEW_W;
-      canvas.height = SIDE_PREVIEW_H;
+      canvas.width = tw;
+      canvas.height = th;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, SIDE_PREVIEW_W, SIDE_PREVIEW_H);
+      ctx.clearRect(0, 0, tw, th);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.scale(SIDE_PREVIEW_W / doc.width, SIDE_PREVIEW_H / doc.height);
+      ctx.scale(tw / doc.width, th / doc.height);
       renderDocumentToCanvas(ctx, doc, {
         includeChecker: false,
         onAssetLoad: () => {
@@ -728,7 +786,10 @@ export const StartModal: React.FC<StartModalProps> = ({
                   style={{
                     position: 'relative',
                     width: '100%',
-                    aspectRatio: '16 / 9',
+                    aspectRatio: isRecentProfile(shownRecentPreview) ? '1 / 1' : '16 / 9',
+                    maxHeight: isRecentProfile(shownRecentPreview) ? 350 : undefined,
+                    margin: isRecentProfile(shownRecentPreview) ? '0 auto' : undefined,
+                    maxWidth: isRecentProfile(shownRecentPreview) ? 350 : undefined,
                     flexShrink: 0,
                     borderRadius: 10,
                     overflow: 'hidden',
@@ -964,7 +1025,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                   ? tr('프로젝트 열기', 'Open Project')
                   : step === 'my-templates'
                     ? tr('내 템플릿', 'My Templates')
-                    : tr('템플릿으로 시작하기', 'Start from Template')}
+                    : tr('템플릿으로 배너 만들기', 'Create Banner from Template')}
             </span>
           </div>
           <button type="button" className="btn btn-icon btn-sm" onClick={onClose} title={tr('닫기', 'Close')}>
@@ -980,11 +1041,11 @@ export const StartModal: React.FC<StartModalProps> = ({
             onClick={() => setSelectedRecentPath(null)}
           >
             {step === 'hub' && (
-              <div className="grid-3" style={{ gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
                 <button
                   type="button"
                   className="btn btn-primary"
-                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13 }}
+                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 12.5, padding: '0 8px' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     onCreateDoc(createBlankBanner(undefined, defaultCanvasColor), true);
@@ -992,12 +1053,34 @@ export const StartModal: React.FC<StartModalProps> = ({
                   }}
                 >
                   <FilePlus2 size={18} />
-                  <span>{tr('새 프로젝트', 'New Project')}</span>
+                  <span>{tr('새 프로젝트: 배너', 'New Project: Banner')}</span>
                 </button>
                 <button
                   type="button"
                   className="btn"
-                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13, fontWeight: 600 }}
+                  style={{
+                    height: 56,
+                    flexDirection: 'column',
+                    gap: 4,
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    padding: '0 8px',
+                    borderColor: 'var(--accent)',
+                    color: 'var(--accent-text)',
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCreateDoc(createBlankProfile(undefined, defaultCanvasColor), true);
+                    onClose();
+                  }}
+                >
+                  <UserCircle2 size={18} />
+                  <span>{tr('새 프로젝트: 프로필', 'New Project: Profile')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 12.5, fontWeight: 600, padding: '0 8px' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     setSelectedRecentPath(null);
@@ -1005,12 +1088,12 @@ export const StartModal: React.FC<StartModalProps> = ({
                   }}
                 >
                   <LayoutTemplate size={18} />
-                  <span>{tr('템플릿으로 시작하기', 'Start from Template')}</span>
+                  <span>{tr('템플릿으로 배너 만들기', 'Create Banner from Template')}</span>
                 </button>
                 <button
                   type="button"
                   className="btn"
-                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 13, fontWeight: 600 }}
+                  style={{ height: 56, flexDirection: 'column', gap: 4, fontSize: 12.5, fontWeight: 600, padding: '0 8px' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenFile();
@@ -1024,10 +1107,46 @@ export const StartModal: React.FC<StartModalProps> = ({
             )}
 
             <div>
-              <div className="panel-card-title" style={{ marginBottom: 10 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Clock size={12} /> {tr('최근 프로젝트 (최대 8개)', 'Recent Projects (up to 8)')}
-                </span>
+              <div className="panel-card-title" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Clock size={12} /> {tr('최근 프로젝트', 'Recent Projects')}
+                  </span>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      gap: 4,
+                      background: 'var(--bg-input)',
+                      padding: 2,
+                      borderRadius: 8,
+                      border: '1px solid var(--border)',
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${recentTab === 'banner' ? 'btn-active' : ''}`}
+                      style={{ height: 24, fontSize: 12, padding: '0 10px', border: 'none' }}
+                      onClick={() => {
+                        setRecentTab('banner');
+                        setSelectedRecentPath(null);
+                      }}
+                    >
+                      {tr('배너', 'Banner')} ({bannerRecentProjects.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${recentTab === 'profile' ? 'btn-active' : ''}`}
+                      style={{ height: 24, fontSize: 12, padding: '0 10px', border: 'none' }}
+                      onClick={() => {
+                        setRecentTab('profile');
+                        setSelectedRecentPath(null);
+                      }}
+                    >
+                      {tr('프로필', 'Profile')} ({profileRecentProjects.length})
+                    </button>
+                  </div>
+                </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   {step === 'open' && (
                     <button
@@ -1063,17 +1182,32 @@ export const StartModal: React.FC<StartModalProps> = ({
                     border: '1px dashed var(--border-strong)',
                     borderRadius: 10,
                     padding: 36,
+                    minHeight: recentTab === 'profile' ? 380 : undefined,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                     textAlign: 'center',
                     color: 'var(--text-muted)',
                     fontSize: 13,
                   }}
                 >
-                  {tr('최근 저장된 프로젝트가 없습니다.', 'No recent projects yet.')}
+                  {recentTab === 'profile'
+                    ? tr('최근 저장된 프로필 프로젝트가 없습니다.', 'No recent profile projects yet.')
+                    : tr('최근 저장된 배너 프로젝트가 없습니다.', 'No recent banner projects yet.')}
                 </div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                    gap: 10,
+                    alignContent: 'start',
+                    minHeight: recentTab === 'profile' ? 380 : undefined,
+                  }}
+                >
                   {recentList.map((rp) => {
                     const active = rp.path === selectedRecentPath;
+                    const isProf = isRecentProfile(rp);
                     return (
                     <button
                       key={rp.path}
@@ -1103,8 +1237,8 @@ export const StartModal: React.FC<StartModalProps> = ({
                     >
                       <div
                         style={{
-                          width: '100%',
-                          aspectRatio: '16 / 9',
+                          width: isProf ? '78%' : '100%',
+                          aspectRatio: isProf ? '1 / 1' : '16 / 9',
                           borderRadius: 6,
                           overflow: 'hidden',
                           border: '1px solid var(--border)',
@@ -1496,7 +1630,9 @@ export const StartModal: React.FC<StartModalProps> = ({
               <div
                 style={{
                   width: '100%',
-                  aspectRatio: '16 / 9',
+                  aspectRatio: isRecentProfile(zoomedRecent) ? '1 / 1' : '16 / 9',
+                  maxWidth: isRecentProfile(zoomedRecent) ? 560 : undefined,
+                  margin: isRecentProfile(zoomedRecent) ? '0 auto' : undefined,
                   borderRadius: 10,
                   overflow: 'hidden',
                   border: '1px solid var(--border-strong)',

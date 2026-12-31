@@ -1,6 +1,7 @@
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  PROFILE_CANVAS_SIZE,
   defaultAdjustments,
   defaultBorder,
   defaultShadow,
@@ -201,6 +202,20 @@ export function createBlankBanner(name = '새 유튜브 배너', bgColor = '#FFF
     name,
     width: CANVAS_WIDTH,
     height: CANVAS_HEIGHT,
+    documentKind: 'banner',
+    background: { mode: 'solid', color1: bgColor, color2: bgColor, gradientAngle: 135 },
+    layers: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function createBlankProfile(name = '새 유튜브 프로필', bgColor = '#FFFFFF'): BannerDocument {
+  return {
+    version: 1,
+    name,
+    width: PROFILE_CANVAS_SIZE,
+    height: PROFILE_CANVAS_SIZE,
+    documentKind: 'profile',
     background: { mode: 'solid', color1: bgColor, color2: bgColor, gradientAngle: 135 },
     layers: [],
     updatedAt: new Date().toISOString(),

@@ -1495,3 +1495,66 @@ body.modal-dragging * {
   text-shadow: 0 1px 6px rgba(15, 23, 42, 0.72);
   animation: ai-aurora-pulse 1.8s ease-in-out infinite;
 }
+
+/* High-contrast custom tooltip */
+.custom-tooltip {
+  position: relative;
+}
+
+.custom-tooltip::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  max-width: 240px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  z-index: 2000;
+}
+
+.custom-tooltip::before {
+  content: '';
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 20px;
+  border: 6px solid transparent;
+  border-top-color: #2563eb;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  z-index: 2000;
+}
+
+.custom-tooltip-right::after {
+  left: auto;
+  right: 0;
+}
+
+.custom-tooltip-right::before {
+  left: auto;
+  right: 20px;
+}
+
+.custom-tooltip:hover::after,
+.custom-tooltip:hover::before,
+.custom-tooltip:focus-visible::after,
+.custom-tooltip:focus-visible::before {
+  opacity: 1;
+  transform: translateY(0);
+}

@@ -3,6 +3,7 @@ import { Power, X } from 'lucide-react';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  isProfileDocument,
   defaultAdjustments,
   defaultBorder,
   defaultShadow,
@@ -80,7 +81,6 @@ import { ExportModal } from './components/ExportModal';
 import { SaveTemplateModal } from './components/SaveTemplateModal';
 import { YouTubePublishModal } from './components/YouTubePublishModal';
 import { StartModal, type StartModalStep } from './components/StartModal';
-import { NewProjectGuideModal } from './components/NewProjectGuideModal';
 import { SettingsModal } from './components/SettingsModal';
 import { YouTubePreviewModal } from './components/YouTubePreviewModal';
 import { FullscreenPreviewModal } from './components/FullscreenPreviewModal';
@@ -98,6 +98,11 @@ const MAX_HISTORY = 50;
 
 export default function App() {
   const [doc, setDoc] = useState<BannerDocument>(() => createBlankBanner());
+  const docWidth = doc.width || CANVAS_WIDTH;
+  const docHeight = doc.height || CANVAS_HEIGHT;
+  const isProfile = isProfileDocument(doc);
+  const docSizeRef = useRef({ w: docWidth, h: docHeight });
+  docSizeRef.current = { w: docWidth, h: docHeight };
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
 
@@ -389,7 +394,6 @@ export default function App() {
   // Open project hub automatically on app launch
   const [startOpen, setStartOpen] = useState(true);
   const [startStep, setStartStep] = useState<StartModalStep>('hub');
-  const [newProjectGuideOpen, setNewProjectGuideOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'ai'>('general');
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -459,7 +463,7 @@ export default function App() {
   }, [settings.theme]);
 
   // Fit zoom helper (always centered on the canvas itself regardless of off-canvas elements)
-  const fitZoom = useCallback(() => {
+  const fitZoom = useCallback((overrideW?: number, overrideH?: number) => {
     const stageEl = document.querySelector('.canvas-region') as HTMLElement | null;
     if (stageEl) {
       stageEl.scrollLeft = 0;
@@ -468,7 +472,15 @@ export default function App() {
     const w = stageEl?.clientWidth || viewportSizeRef.current.w;
     const h = stageEl?.clientHeight || viewportSizeRef.current.h;
     const pad = 64;
-    const next = clamp(Math.min((w - pad) / CANVAS_WIDTH, (h - pad) / CANVAS_HEIGHT), 0.12, 2);
+    const dw =
+      typeof overrideW === 'number' && Number.isFinite(overrideW) && overrideW > 0
+        ? overrideW
+        : docSizeRef.current.w || CANVAS_WIDTH;
+    const dh =
+      typeof overrideH === 'number' && Number.isFinite(overrideH) && overrideH > 0
+        ? overrideH
+        : docSizeRef.current.h || CANVAS_HEIGHT;
+    const next = clamp(Math.min((w - pad) / dw, (h - pad) / dh), 0.12, 2);
     setZoom(next);
     setPan({ x: 0, y: 0 });
   }, []);
@@ -649,13 +661,13 @@ export default function App() {
         let nx = l.x;
         let ny = l.y;
         if (action === 'left') nx = 0;
-        else if (action === 'centerH') nx = (CANVAS_WIDTH - l.width) / 2;
-        else if (action === 'right') nx = CANVAS_WIDTH - l.width;
+        else if (action === 'centerH') nx = (docWidth - l.width) / 2;
+        else if (action === 'right') nx = docWidth - l.width;
         else if (action === 'top') ny = 0;
-        else if (action === 'centerV') ny = (CANVAS_HEIGHT - l.height) / 2;
-        else if (action === 'bottom') ny = CANVAS_HEIGHT - l.height;
-        else if (action === 'distributeH') nx = (CANVAS_WIDTH - l.width) / 2;
-        else if (action === 'distributeV') ny = (CANVAS_HEIGHT - l.height) / 2;
+        else if (action === 'centerV') ny = (docHeight - l.height) / 2;
+        else if (action === 'bottom') ny = docHeight - l.height;
+        else if (action === 'distributeH') nx = (docWidth - l.width) / 2;
+        else if (action === 'distributeV') ny = (docHeight - l.height) / 2;
         updates.push({ id: l.id, patch: buildMovedPatch(l, Math.round(nx), Math.round(ny)) });
       } else {
         const minX = Math.min(...targets.map((l) => l.x));
@@ -746,8 +758,8 @@ export default function App() {
           locked: false,
           opacity: 1,
           blendMode: 'source-over',
-          x: (CANVAS_WIDTH - w) / 2,
-          y: (CANVAS_HEIGHT - h) / 2,
+          x: (docWidth - w) / 2,
+          y: (docHeight - h) / 2,
           width: w,
           height: h,
           rotation: 0,
@@ -941,8 +953,8 @@ export default function App() {
         locked: false,
         opacity: 1,
         blendMode: 'source-over',
-        x: clamp(pt.x - w / 2, 0, CANVAS_WIDTH - w),
-        y: clamp(pt.y - h / 2, 0, CANVAS_HEIGHT - h),
+        x: clamp(pt.x - w / 2, 0, docWidth - w),
+        y: clamp(pt.y - h / 2, 0, docHeight - h),
         width: w,
         height: h,
         rotation: 0,
@@ -972,8 +984,8 @@ export default function App() {
         locked: false,
         opacity: 1,
         blendMode: 'source-over',
-        x: pt ? Math.round(pt.x - size / 2) : (CANVAS_WIDTH - size) / 2,
-        y: pt ? Math.round(pt.y - size / 2) : (CANVAS_HEIGHT - size) / 2,
+        x: pt ? Math.round(pt.x - size / 2) : (docWidth - size) / 2,
+        y: pt ? Math.round(pt.y - size / 2) : (docHeight - size) / 2,
         width: size,
         height: size,
         rotation: 0,
@@ -1001,6 +1013,7 @@ export default function App() {
     [commitHistory, defaultObjectColor, notify, tr]
   );
 
+  const menuActionHandlerRef = useRef<(action: string) => void>(() => {});
   const handleSaveProject = useCallback(
     async (forceSaveAs = false): Promise<boolean> => {
       if (!isTauri()) {
@@ -1012,7 +1025,10 @@ export default function App() {
         target = await pickProjectSavePath(doc.name, settings.defaultProjectFolder || undefined);
         if (!target) return false;
       }
-      const thumb = renderThumbnailDataUrl(doc, 480, 270);
+      const isProf = isProfileDocument(doc);
+      const thumb = isProf
+        ? renderThumbnailDataUrl(doc, 360, 360)
+        : renderThumbnailDataUrl(doc, 480, 270);
       await saveProjectFile(target, JSON.stringify(doc), thumb);
       setProjectPath(target);
       setDirty(false);
@@ -1023,6 +1039,7 @@ export default function App() {
         name: baseName,
         updatedAt: new Date().toISOString(),
         thumbnailDataUrl: thumb,
+        documentKind: isProf ? 'profile' : 'banner',
       });
       setSettings((s) => ({ ...s, recentProjects: recents }));
       notify(tr(`프로젝트 저장됨: ${baseName}.artmaru`, `Project saved: ${baseName}.artmaru`));
@@ -1046,6 +1063,7 @@ export default function App() {
     let unlistenShortcuts: (() => void) | undefined;
     let unlistenUndo: (() => void) | undefined;
     let unlistenRedo: (() => void) | undefined;
+    let unlistenAction: (() => void) | undefined;
     let disposed = false;
     if (isTauri()) {
       import('@tauri-apps/api/window')
@@ -1105,18 +1123,23 @@ export default function App() {
           };
           const fnUndo = await listen('menu-undo', () => triggerMenuUndoRedo(false));
           const fnRedo = await listen('menu-redo', () => triggerMenuUndoRedo(true));
+          const fnAction = await listen<string>('menu-action', (ev) => {
+            menuActionHandlerRef.current(ev.payload);
+          });
           if (disposed) {
             fnPrivacy();
             fnSponsor();
             fnShortcuts();
             fnUndo();
             fnRedo();
+            fnAction();
           } else {
             unlistenPrivacy = fnPrivacy;
             unlistenSponsor = fnSponsor;
             unlistenShortcuts = fnShortcuts;
             unlistenUndo = fnUndo;
             unlistenRedo = fnRedo;
+            unlistenAction = fnAction;
           }
         })
         .catch(() => {});
@@ -1131,6 +1154,7 @@ export default function App() {
       if (unlistenShortcuts) unlistenShortcuts();
       if (unlistenUndo) unlistenUndo();
       if (unlistenRedo) unlistenRedo();
+      if (unlistenAction) unlistenAction();
     };
   }, []);
 
@@ -1405,7 +1429,7 @@ export default function App() {
     if (!preset) return;
     const gid = uid();
     const previewLayers = preset
-      .buildLayers(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2)
+      .buildLayers(docWidth / 2, docHeight / 2)
       .map((l) => ({ ...l, groupId: gid }));
     setSelectedIds([]);
     setTypoPreview({ presetId, groupId: gid, layers: previewLayers });
@@ -1772,12 +1796,12 @@ export default function App() {
     const crop = bgImg.crop ?? { x: 0, y: 0, w: 1, h: 1 };
     const effW = Math.max(1, bgImg.naturalWidth * crop.w);
     const effH = Math.max(1, bgImg.naturalHeight * crop.h);
-    const coverScale = Math.max(CANVAS_WIDTH / effW, CANVAS_HEIGHT / effH);
+    const coverScale = Math.max(docWidth / effW, docHeight / effH);
     const scale = Math.max(0.1, bgImg.scale ?? 1);
     const w = bgImg.origBounds ? bgImg.origBounds.width : effW * coverScale * scale;
     const h = bgImg.origBounds ? bgImg.origBounds.height : effH * coverScale * scale;
-    const x = bgImg.origBounds ? bgImg.origBounds.x : CANVAS_WIDTH / 2 + (bgImg.offsetX ?? 0) - w / 2;
-    const y = bgImg.origBounds ? bgImg.origBounds.y : CANVAS_HEIGHT / 2 + (bgImg.offsetY ?? 0) - h / 2;
+    const x = bgImg.origBounds ? bgImg.origBounds.x : docWidth / 2 + (bgImg.offsetX ?? 0) - w / 2;
+    const y = bgImg.origBounds ? bgImg.origBounds.y : docHeight / 2 + (bgImg.offsetY ?? 0) - h / 2;
 
     const restoredLayer: CanvasLayer = {
       id: uid(),
@@ -2203,6 +2227,102 @@ export default function App() {
     [doc.layers, commitHistory]
   );
 
+  menuActionHandlerRef.current = (action: string) => {
+    switch (action) {
+      case 'menu_settings':
+        setSettingsOpen(true);
+        break;
+      case 'menu_toggle_theme':
+        updateSettings({ ...settings, theme: settings.theme === 'dark' ? 'light' : 'dark' });
+        break;
+      case 'menu_toggle_lang':
+        updateSettings({ ...settings, language: lang === 'ko' ? 'en' : 'ko' });
+        break;
+      case 'menu_new':
+        runWithUnsavedCheck(() => {
+          setStartStep('hub');
+          setStartOpen(true);
+        });
+        break;
+      case 'menu_open':
+        runWithUnsavedCheck(() => {
+          setStartStep('open');
+          setStartOpen(true);
+        });
+        break;
+      case 'menu_save':
+        void handleSaveProject(false);
+        break;
+      case 'menu_save_as':
+        void handleSaveProject(true);
+        break;
+      case 'menu_save_template':
+        setStartStep('my-templates');
+        setStartOpen(true);
+        break;
+      case 'menu_export':
+        setExportOpen(true);
+        break;
+      case 'menu_publish':
+        setYoutubePublishOpen(true);
+        break;
+      case 'menu_duplicate':
+        if (selectedIds.length > 0) handleDuplicateSelectedLayers();
+        break;
+      case 'menu_delete':
+        if (selectedIds.length > 0) selectedIds.forEach((id) => handleDeleteLayer(id));
+        break;
+      case 'menu_group':
+        handleGroupSelected();
+        break;
+      case 'menu_ungroup':
+        handleUngroupSelected();
+        break;
+      case 'menu_align_left':
+        handleAlignObjects('left');
+        break;
+      case 'menu_align_center_h':
+        handleAlignObjects('centerH');
+        break;
+      case 'menu_align_right':
+        handleAlignObjects('right');
+        break;
+      case 'menu_align_top':
+        handleAlignObjects('top');
+        break;
+      case 'menu_align_center_v':
+        handleAlignObjects('centerV');
+        break;
+      case 'menu_align_bottom':
+        handleAlignObjects('bottom');
+        break;
+      case 'menu_toggle_safezone':
+        setSafeZone((prev) => ({ ...prev, enabled: !prev.enabled }));
+        break;
+      case 'menu_zoom_in':
+        setZoom((z) => clamp(z * 1.15, 0.1, 6));
+        break;
+      case 'menu_zoom_out':
+        setZoom((z) => clamp(z / 1.15, 0.1, 6));
+        break;
+      case 'menu_zoom_fit':
+        fitZoom();
+        break;
+      case 'menu_zoom_100':
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+        break;
+      case 'menu_preview':
+        setPreviewOpen(true);
+        break;
+      case 'menu_fullscreen':
+        setFullscreenOpen(true);
+        break;
+      default:
+        break;
+    }
+  };
+
   return (
     <I18nProvider lang={lang} onChangeLang={(next) => updateSettings({ ...settings, language: next })}>
       <div className="app-shell">
@@ -2265,6 +2385,9 @@ export default function App() {
 
       <TopToolbar
         docName={doc.name}
+        docWidth={docWidth}
+        docHeight={docHeight}
+        isProfile={isProfile}
         dirty={dirty}
         theme={settings.theme}
         zoom={zoom}
@@ -2286,7 +2409,7 @@ export default function App() {
         onRedo={handleRedo}
         onZoomIn={() => setZoom((z) => clamp(z * 1.15, 0.1, 6))}
         onZoomOut={() => setZoom((z) => clamp(z / 1.15, 0.1, 6))}
-        onZoomFit={fitZoom}
+        onZoomFit={() => fitZoom()}
         onZoom100={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
         onOpenPreview={() => setPreviewOpen(true)}
         onOpenFullscreen={() => setFullscreenOpen(true)}
@@ -2639,10 +2762,10 @@ export default function App() {
               layers: prev.layers.map((l) => {
                 if (!selectedIds.includes(l.id) || l.locked) return l;
                 if (mode === 'left') return { ...l, x: 507 };
-                if (mode === 'centerX') return { ...l, x: (CANVAS_WIDTH - l.width) / 2 };
+                if (mode === 'centerX') return { ...l, x: (docWidth - l.width) / 2 };
                 if (mode === 'right') return { ...l, x: 2053 - l.width };
                 if (mode === 'top') return { ...l, y: 508.5 };
-                if (mode === 'centerY') return { ...l, y: (CANVAS_HEIGHT - l.height) / 2 };
+                if (mode === 'centerY') return { ...l, y: (docHeight - l.height) / 2 };
                 return { ...l, y: 931.5 - l.height };
               }),
             }));
@@ -2881,8 +3004,8 @@ export default function App() {
               locked: false,
               opacity: 1,
               blendMode: 'source-over',
-              x: Math.round((CANVAS_WIDTH - size) / 2),
-              y: Math.round((CANVAS_HEIGHT - size) / 2),
+              x: Math.round((docWidth - size) / 2),
+              y: Math.round((docHeight - size) / 2),
               width: size,
               height: size,
               rotation: 0,
@@ -2909,7 +3032,7 @@ export default function App() {
           }}
           onAddLayer={(kind) => {
             if (kind === 'image') handleInsertImageClick();
-            else if (kind === 'text') handleCreateTextAt({ x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 });
+            else if (kind === 'text') handleCreateTextAt({ x: docWidth / 2, y: docHeight / 2 });
             else if (kind === 'shape') handleCreateShape('rectangle', { x: 1080, y: 620 }, { x: 1480, y: 820 });
             else if (kind === 'brush') {
               setActiveTool('brush');
@@ -3180,18 +3303,16 @@ export default function App() {
             }
           }}
           onOpenSaveTemplate={() => setSaveTemplateOpen(true)}
-          onCreateDoc={(newDoc, isBlank) => {
+          onCreateDoc={(newDoc) => {
+            docSizeRef.current = { w: newDoc.width || CANVAS_WIDTH, h: newDoc.height || CANVAS_HEIGHT };
             setDoc(newDoc);
             setProjectPath(null);
             setSelectedIds([]);
             setHistory([]);
             setFuture([]);
             setDirty(false);
-            setTimeout(fitZoom, 60);
+            setTimeout(() => fitZoom(newDoc.width, newDoc.height), 60);
             notify(tr(`새 프로젝트 생성: ${newDoc.name}`, `New project created: ${newDoc.name}`));
-            if (isBlank) {
-              setNewProjectGuideOpen(true);
-            }
           }}
           onOpenFile={handleOpenProject}
           onOpenRecent={handleOpenProjectPath}
@@ -3200,10 +3321,6 @@ export default function App() {
           onClose={() => setStartOpen(false)}
           onQuit={() => setQuitConfirmOpen(true)}
         />
-      )}
-
-      {newProjectGuideOpen && (
-        <NewProjectGuideModal onClose={() => setNewProjectGuideOpen(false)} />
       )}
 
       {settingsOpen && (

@@ -859,3 +859,210 @@ pub async fn youtube_upload_banner(data_url: String) -> Result<YouTubeUploadResu
         banner_url,
     })
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubePreviewVideo {
+    pub id: String,
+    pub title: String,
+    pub thumbnail_url: String,
+    pub published_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeChannelPreviewData {
+    pub channel_id: String,
+    pub title: String,
+    pub custom_url: Option<String>,
+    pub description: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub banner_url: Option<String>,
+    pub subscriber_count: Option<String>,
+    pub video_count: Option<String>,
+    pub videos: Vec<YouTubePreviewVideo>,
+}
+
+#[tauri::command]
+pub async fn youtube_get_channel_preview_data() -> Result<Option<YouTubeChannelPreviewData>, String> {
+    let mut store = load_auth_store();
+    if store.refresh_token.is_empty() && store.access_token.is_empty() {
+        return Ok(None);
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let access_token = match ensure_valid_access_token(&client, &mut store).await {
+        Ok(tok) => tok,
+        Err(_) => return Ok(None),
+    };
+
+    let ch_resp = client
+        .get(YOUTUBE_CHANNELS_URL)
+        .query(&[
+            ("part", "snippet,brandingSettings,statistics,contentDetails"),
+            ("mine", "true"),
+        ])
+        .bearer_auth(&access_token)
+        .send()
+        .await
+        .map_err(|e| format!("채널 정보 조회 실패: {}", e))?;
+
+    if !ch_resp.status().is_success() {
+        return Ok(None);
+    }
+    let ch_text = ch_resp.text().await.unwrap_or_default();
+    let ch_json: serde_json::Value = match serde_json::from_str(&ch_text) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    let item = match ch_json
+        .get("items")
+        .and_then(|i| i.as_array())
+        .and_then(|a| a.first())
+    {
+        Some(v) => v,
+        None => return Ok(None),
+    };
+
+    let channel_id = item
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if channel_id.is_empty() {
+        return Ok(None);
+    }
+
+    let snippet = item.get("snippet");
+    let title = snippet
+        .and_then(|s| s.get("title"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("My YouTube Channel")
+        .to_string();
+    let custom_url = snippet
+        .and_then(|s| s.get("customUrl"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let description = snippet
+        .and_then(|s| s.get("description"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let thumbnail_url = snippet
+        .and_then(|s| s.get("thumbnails"))
+        .and_then(|t| t.get("medium").or_else(|| t.get("default")))
+        .and_then(|m| m.get("url"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let banner_url = item
+        .get("brandingSettings")
+        .and_then(|b| b.get("image"))
+        .and_then(|img| img.get("bannerExternalUrl"))
+        .and_then(|v| v.as_str())
+        .map(|s| {
+            // Request full uncropped 16:9 banner from Google CDN (works for TV, PC, tablet, mobile crops)
+            if s.contains('=') {
+                s.to_string()
+            } else {
+                format!("{}=w2560-no-nd-rj", s)
+            }
+        });
+
+    let stats = item.get("statistics");
+    let subscriber_count = stats
+        .and_then(|s| s.get("subscriberCount"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let video_count = stats
+        .and_then(|s| s.get("videoCount"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let uploads_playlist_id = item
+        .get("contentDetails")
+        .and_then(|c| c.get("relatedPlaylists"))
+        .and_then(|r| r.get("uploads"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let mut videos = Vec::new();
+    if let Some(pid) = uploads_playlist_id {
+        if let Ok(pl_resp) = client
+            .get("https://www.googleapis.com/youtube/v3/playlistItems")
+            .query(&[
+                ("part", "snippet"),
+                ("playlistId", pid.as_str()),
+                ("maxResults", "4"),
+            ])
+            .bearer_auth(&access_token)
+            .send()
+            .await
+        {
+            if pl_resp.status().is_success() {
+                if let Ok(pl_text) = pl_resp.text().await {
+                    if let Ok(pl_json) = serde_json::from_str::<serde_json::Value>(&pl_text) {
+                        if let Some(items) = pl_json.get("items").and_then(|i| i.as_array()) {
+                            for v in items {
+                                let sn = match v.get("snippet") {
+                                    Some(s) => s,
+                                    None => continue,
+                                };
+                                let vid_id = sn
+                                    .get("resourceId")
+                                    .and_then(|r| r.get("videoId"))
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or_default()
+                                    .to_string();
+                                let vtitle = sn
+                                    .get("title")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or_default()
+                                    .to_string();
+                                let vthumb = sn
+                                    .get("thumbnails")
+                                    .and_then(|t| {
+                                        t.get("medium")
+                                            .or_else(|| t.get("high"))
+                                            .or_else(|| t.get("default"))
+                                    })
+                                    .and_then(|m| m.get("url"))
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or_default()
+                                    .to_string();
+                                let pub_at = sn
+                                    .get("publishedAt")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or_default()
+                                    .to_string();
+                                if !vid_id.is_empty() && !vthumb.is_empty() {
+                                    videos.push(YouTubePreviewVideo {
+                                        id: vid_id,
+                                        title: vtitle,
+                                        thumbnail_url: vthumb,
+                                        published_at: pub_at,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(Some(YouTubeChannelPreviewData {
+        channel_id,
+        title,
+        custom_url,
+        description,
+        thumbnail_url,
+        banner_url,
+        subscriber_count,
+        video_count,
+        videos,
+    }))
+}

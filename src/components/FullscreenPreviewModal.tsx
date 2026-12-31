@@ -130,8 +130,8 @@ export const FullscreenPreviewModal: React.FC<FullscreenPreviewModalProps> = ({ 
     >
       <canvas
         ref={canvasRef}
-        width={CANVAS_WIDTH}
-        height={CANVAS_HEIGHT}
+        width={doc.width || CANVAS_WIDTH}
+        height={doc.height || CANVAS_HEIGHT}
         style={{
           width: '100vw',
           height: '100vh',

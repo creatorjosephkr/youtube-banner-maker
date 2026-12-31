@@ -1,5 +1,6 @@
 export const CANVAS_WIDTH = 2560;
 export const CANVAS_HEIGHT = 1440;
+export const PROFILE_CANVAS_SIZE = 800;
 
 // Official YouTube banner safe zones on a 2560x1440 canvas
 export const SAFE_ZONES = {
@@ -11,6 +12,7 @@ export const SAFE_ZONES = {
 } as const;
 
 export const YOUTUBE_MAX_BYTES = 6 * 1024 * 1024; // 6MB
+export const YOUTUBE_PROFILE_MAX_BYTES = 4 * 1024 * 1024; // 4MB
 
 export type ToolMode =
   | 'select'
@@ -429,9 +431,14 @@ export interface BannerDocument {
   name: string;
   width: number;
   height: number;
+  documentKind?: 'banner' | 'profile';
   background: CanvasBackground;
   layers: CanvasLayer[];
   updatedAt: string;
+}
+
+export function isProfileDocument(doc: Pick<BannerDocument, 'documentKind' | 'width' | 'height'>): boolean {
+  return doc.documentKind === 'profile' || (doc.width === doc.height && doc.width > 0);
 }
 
 export interface SafeZoneOptions {
@@ -490,6 +497,7 @@ export interface RecentProjectEntry {
   name: string;
   updatedAt: string;
   thumbnailDataUrl?: string | null;
+  documentKind?: 'banner' | 'profile';
 }
 
 export type AppLanguage = 'ko' | 'en';

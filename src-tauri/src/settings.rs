@@ -22,6 +22,8 @@ pub struct RecentProjectEntry {
     pub name: String,
     pub updated_at: String,
     pub thumbnail_data_url: Option<String>,
+    #[serde(default)]
+    pub document_kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -230,6 +232,7 @@ pub async fn rename_recent_project(path: String, new_name: String) -> Result<Ren
             name: clean_name.clone(),
             updated_at: String::new(),
             thumbnail_data_url: None,
+            document_kind: None,
         });
         prune_missing_recent_projects(&mut settings);
         save_settings_internal(&settings)?;

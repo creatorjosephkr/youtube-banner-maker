@@ -125,6 +125,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
+            let settings_item = MenuItemBuilder::with_id("menu_settings", "환경 설정...")
+                .accelerator("CmdOrCtrl+,")
+                .build(app)?;
+            let toggle_theme_item = MenuItemBuilder::with_id("menu_toggle_theme", "테마 전환 (다크/라이트)")
+                .build(app)?;
+            let toggle_lang_item = MenuItemBuilder::with_id("menu_toggle_lang", "언어 전환 (Ko/En)")
+                .build(app)?;
             let privacy_item = MenuItemBuilder::with_id("menu_privacy", "개인정보처리방침")
                 .build(app)?;
             let blog_item = MenuItemBuilder::with_id("menu_blog", "개발자 블로그")
@@ -136,6 +143,10 @@ pub fn run() {
 
             let app_submenu = SubmenuBuilder::new(app, "아트마루")
                 .about(None)
+                .separator()
+                .item(&settings_item)
+                .item(&toggle_theme_item)
+                .item(&toggle_lang_item)
                 .separator()
                 .item(&privacy_item)
                 .item(&blog_item)
@@ -152,12 +163,72 @@ pub fn run() {
                 .quit()
                 .build()?;
 
+            let new_item = MenuItemBuilder::with_id("menu_new", "새로 만들기...")
+                .accelerator("CmdOrCtrl+N")
+                .build(app)?;
+            let open_item = MenuItemBuilder::with_id("menu_open", "열기...")
+                .accelerator("CmdOrCtrl+O")
+                .build(app)?;
+            let save_item = MenuItemBuilder::with_id("menu_save", "저장")
+                .accelerator("CmdOrCtrl+S")
+                .build(app)?;
+            let save_as_item = MenuItemBuilder::with_id("menu_save_as", "다른 이름으로 저장...")
+                .accelerator("CmdOrCtrl+Shift+S")
+                .build(app)?;
+            let save_template_item = MenuItemBuilder::with_id("menu_save_template", "내 템플릿으로 저장...")
+                .build(app)?;
+            let export_item = MenuItemBuilder::with_id("menu_export", "이미지 저장...")
+                .accelerator("CmdOrCtrl+E")
+                .build(app)?;
+            let publish_item = MenuItemBuilder::with_id("menu_publish", "내 유튜브 채널에 등록하기...")
+                .build(app)?;
+
+            let file_submenu = SubmenuBuilder::new(app, "파일")
+                .item(&new_item)
+                .item(&open_item)
+                .separator()
+                .item(&save_item)
+                .item(&save_as_item)
+                .item(&save_template_item)
+                .separator()
+                .item(&export_item)
+                .item(&publish_item)
+                .build()?;
+
             let undo_item = MenuItemBuilder::with_id("menu_undo", "실행 취소")
                 .accelerator("CmdOrCtrl+Z")
                 .build(app)?;
             let redo_item = MenuItemBuilder::with_id("menu_redo", "다시 실행")
                 .accelerator("CmdOrCtrl+Shift+Z")
                 .build(app)?;
+            let dup_item = MenuItemBuilder::with_id("menu_duplicate", "선택 개체 복제")
+                .accelerator("CmdOrCtrl+D")
+                .build(app)?;
+            let del_item = MenuItemBuilder::with_id("menu_delete", "선택 개체 삭제")
+                .build(app)?;
+            let group_item = MenuItemBuilder::with_id("menu_group", "그룹 묶기")
+                .accelerator("CmdOrCtrl+G")
+                .build(app)?;
+            let ungroup_item = MenuItemBuilder::with_id("menu_ungroup", "그룹 해제")
+                .accelerator("CmdOrCtrl+Shift+G")
+                .build(app)?;
+
+            let align_left_item = MenuItemBuilder::with_id("menu_align_left", "왼쪽 정렬").build(app)?;
+            let align_center_h_item = MenuItemBuilder::with_id("menu_align_center_h", "수평 가운데 정렬").build(app)?;
+            let align_right_item = MenuItemBuilder::with_id("menu_align_right", "오른쪽 정렬").build(app)?;
+            let align_top_item = MenuItemBuilder::with_id("menu_align_top", "위쪽 정렬").build(app)?;
+            let align_center_v_item = MenuItemBuilder::with_id("menu_align_center_v", "수직 가운데 정렬").build(app)?;
+            let align_bottom_item = MenuItemBuilder::with_id("menu_align_bottom", "아래쪽 정렬").build(app)?;
+
+            let align_submenu = SubmenuBuilder::new(app, "정렬")
+                .item(&align_left_item)
+                .item(&align_center_h_item)
+                .item(&align_right_item)
+                .separator()
+                .item(&align_top_item)
+                .item(&align_center_v_item)
+                .item(&align_bottom_item)
+                .build()?;
 
             let edit_submenu = SubmenuBuilder::new(app, "편집")
                 .item(&undo_item)
@@ -166,7 +237,45 @@ pub fn run() {
                 .cut()
                 .copy()
                 .paste()
+                .item(&dup_item)
+                .item(&del_item)
+                .separator()
                 .select_all()
+                .separator()
+                .item(&group_item)
+                .item(&ungroup_item)
+                .item(&align_submenu)
+                .build()?;
+
+            let safe_zone_item = MenuItemBuilder::with_id("menu_toggle_safezone", "안전영역 표시/숨기기")
+                .build(app)?;
+            let zoom_in_item = MenuItemBuilder::with_id("menu_zoom_in", "확대")
+                .accelerator("CmdOrCtrl+=")
+                .build(app)?;
+            let zoom_out_item = MenuItemBuilder::with_id("menu_zoom_out", "축소")
+                .accelerator("CmdOrCtrl+-")
+                .build(app)?;
+            let zoom_fit_item = MenuItemBuilder::with_id("menu_zoom_fit", "화면에 맞춤")
+                .accelerator("CmdOrCtrl+0")
+                .build(app)?;
+            let zoom_100_item = MenuItemBuilder::with_id("menu_zoom_100", "100% 보기")
+                .accelerator("CmdOrCtrl+1")
+                .build(app)?;
+            let preview_item = MenuItemBuilder::with_id("menu_preview", "유튜브 채널 미리보기")
+                .build(app)?;
+            let fullscreen_item = MenuItemBuilder::with_id("menu_fullscreen", "전체화면 보기")
+                .build(app)?;
+
+            let view_submenu = SubmenuBuilder::new(app, "보기")
+                .item(&safe_zone_item)
+                .separator()
+                .item(&zoom_in_item)
+                .item(&zoom_out_item)
+                .item(&zoom_fit_item)
+                .item(&zoom_100_item)
+                .separator()
+                .item(&preview_item)
+                .item(&fullscreen_item)
                 .build()?;
 
             let help_guide_item = MenuItemBuilder::with_id("menu_user_guide", "기본 사용방법")
@@ -183,7 +292,9 @@ pub fn run() {
 
             let menu = MenuBuilder::new(app)
                 .item(&app_submenu)
+                .item(&file_submenu)
                 .item(&edit_submenu)
+                .item(&view_submenu)
                 .item(&help_submenu)
                 .build()?;
 
@@ -224,6 +335,9 @@ pub fn run() {
                     "menu_shortcuts" => {
                         let _ = app_handle.emit("menu-open-shortcuts", ());
                     }
+                    other if other.starts_with("menu_") => {
+                        let _ = app_handle.emit("menu-action", other);
+                    }
                     _ => {}
                 }
             });
@@ -263,6 +377,7 @@ pub fn run() {
             export::read_file_as_data_url,
             export::convert_vector_bytes_to_data_url,
             youtube::youtube_get_status,
+            youtube::youtube_get_channel_preview_data,
             youtube::youtube_save_oauth_config,
             youtube::youtube_connect_account,
             youtube::youtube_cancel_connect,

@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FolderOpen, Sparkles, X } from 'lucide-react';
-import { YOUTUBE_MAX_BYTES, type BannerDocument } from '../types/editor';
+import {
+  YOUTUBE_MAX_BYTES,
+  YOUTUBE_PROFILE_MAX_BYTES,
+  isProfileDocument,
+  type BannerDocument,
+} from '../types/editor';
 import { encodeDocumentToDataUrl } from '../utils/canvasRender';
 import { isTauri, pickExportSavePath, revealInFolder, saveExportedImage } from '../services/tauriBridge';
 import { useI18n } from '../i18n';
@@ -26,9 +31,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onNotify,
 }) => {
   const { tr } = useI18n();
+  const isProfile = isProfileDocument(doc);
+  const maxBytes = isProfile ? YOUTUBE_PROFILE_MAX_BYTES : YOUTUBE_MAX_BYTES;
+  const maxLabel = isProfile ? '4 MB' : '6 MB';
+  const maxLabelLong = isProfile ? '4.00 MB' : '6.00 MB';
   const [format, setFormat] = useState<'jpg' | 'png'>(defaultFormat || 'jpg');
   const [quality, setQuality] = useState(defaultQuality || 92);
-  const [fileName, setFileName] = useState(doc.name || 'youtube-banner');
+  const [fileName, setFileName] = useState(doc.name || (isProfile ? 'youtube-profile' : 'youtube-banner'));
   const [encoded, setEncoded] = useState<{ dataUrl: string; byteSize: number }>({ dataUrl: '', byteSize: 0 });
   const [lastSavedPath, setLastSavedPath] = useState<string | null>(null);
 
@@ -39,17 +48,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     return () => clearTimeout(t);
   }, [doc, format, quality]);
 
-  const exceedsLimit = encoded.byteSize > YOUTUBE_MAX_BYTES;
+  const exceedsLimit = encoded.byteSize > maxBytes;
   const pct = useMemo(
-    () => Math.min(100, (encoded.byteSize / YOUTUBE_MAX_BYTES) * 100),
-    [encoded.byteSize]
+    () => Math.min(100, (encoded.byteSize / maxBytes) * 100),
+    [encoded.byteSize, maxBytes]
   );
 
-  const optimizeToFit6MB = () => {
+  const optimizeToFitLimit = () => {
     setFormat('jpg');
     for (let q = 95; q >= 40; q -= 5) {
       const res = encodeDocumentToDataUrl(doc, 'jpg', q);
-      if (res.byteSize <= YOUTUBE_MAX_BYTES * 0.94) {
+      if (res.byteSize <= maxBytes * 0.94) {
         setQuality(q);
         setEncoded(res);
         onNotify(
@@ -86,7 +95,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div className="modal-card" style={{ width: 620 }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <span>{tr('배너 이미지 저장 (2560 × 1440 px)', 'Save Banner Image (2560 × 1440 px)')}</span>
+          <span>
+            {isProfile
+              ? tr(`프로필 이미지 저장 (${doc.width} × ${doc.height} px)`, `Save Profile Image (${doc.width} × ${doc.height} px)`)
+              : tr(`배너 이미지 저장 (${doc.width} × ${doc.height} px)`, `Save Banner Image (${doc.width} × ${doc.height} px)`)}
+          </span>
           <button type="button" className="btn btn-icon btn-sm" onClick={onClose} title={tr('닫기', 'Close')}>
             <X size={15} />
           </button>
@@ -94,11 +107,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {/* Preview */}
-          {encoded.dataUrl && (
+          {encoded.dataUrl && isProfile ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 24, padding: '8px 0' }}>
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ width: 168, height: 168, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border-strong)', background: '#000' }}>
+                  <img src={encoded.dataUrl} alt={tr('정사각형 미리보기', 'Square Preview')} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>{tr('원본 (정사각형)', 'Square')}</div>
+              </div>
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ width: 168, height: 168, borderRadius: '50%', overflow: 'hidden', border: '2px solid var(--accent)', background: '#000' }}>
+                  <img src={encoded.dataUrl} alt={tr('정원 미리보기', 'Circle Preview')} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>{tr('유튜브 표시 (정원)', 'YouTube Circle')}</div>
+              </div>
+            </div>
+          ) : encoded.dataUrl ? (
             <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-strong)', background: '#000' }}>
               <img src={encoded.dataUrl} alt={tr('미리보기', 'Preview')} style={{ width: '100%', display: 'block', aspectRatio: '16 / 9', objectFit: 'cover' }} />
             </div>
-          )}
+          ) : null}
 
           <div className="field-row">
             <span className="field-label" style={{ width: 70 }}>{tr('파일 이름', 'File Name')}</span>
@@ -156,11 +184,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             >
               <AlertTriangle size={16} color="var(--warn)" style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
-                <strong>{tr('유튜브 배너 용량 제한 안내:', 'YouTube Banner Size Limit:')}</strong>{' '}
-                {tr(
-                  '유튜브 스튜디오는 최대 6 MB 이하의 이미지만 업로드할 수 있습니다. 2560×1440 PNG는 사진·그라데이션이 많으면 6MB를 초과하기 쉽습니다. 용량 초과 시 JPG 포맷을 권장합니다.',
-                  'YouTube Studio only accepts images up to 6 MB. 2560×1440 PNG files with photos or gradients can easily exceed 6 MB. Use JPG if it goes over the limit.'
-                )}
+                <strong>{isProfile ? tr('유튜브 프로필 용량 제한 안내:', 'YouTube Profile Size Limit:') : tr('유튜브 배너 용량 제한 안내:', 'YouTube Banner Size Limit:')}</strong>{' '}
+                {isProfile
+                  ? tr(
+                      '유튜브 프로필 사진은 최대 4 MB 이하의 PNG·JPG 이미지를 권장합니다 (800×800 px).',
+                      'YouTube recommends a 800×800 px PNG or JPG profile picture up to 4 MB.'
+                    )
+                  : tr(
+                      '유튜브 스튜디오는 최대 6 MB 이하의 이미지만 업로드할 수 있습니다. 2560×1440 PNG는 사진·그라데이션이 많으면 6MB를 초과하기 쉽습니다. 용량 초과 시 JPG 포맷을 권장합니다.',
+                      'YouTube Studio only accepts images up to 6 MB. 2560×1440 PNG files with photos or gradients can easily exceed 6 MB. Use JPG if it goes over the limit.'
+                    )}
               </div>
             </div>
           )}
@@ -191,11 +224,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <CheckCircle2 size={14} color="var(--ok)" />
                 )}
                 {tr('예상 파일 크기:', 'Estimated size:')} <span style={{ fontFamily: 'var(--font-mono)' }}>{formatBytes(encoded.byteSize)}</span>
-                <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>/ {tr('최대 6.00 MB', 'Max 6.00 MB')}</span>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>/ {tr(`최대 ${maxLabelLong}`, `Max ${maxLabelLong}`)}</span>
               </span>
               {exceedsLimit && (
-                <button type="button" className="btn btn-sm btn-primary" onClick={optimizeToFit6MB}>
-                  <Sparkles size={12} /> {tr('6MB 이하 자동 최적화', 'Auto-fit under 6MB')}
+                <button type="button" className="btn btn-sm btn-primary" onClick={optimizeToFitLimit}>
+                  <Sparkles size={12} /> {tr(`${maxLabel} 이하 자동 최적화`, `Auto-fit under ${maxLabel}`)}
                 </button>
               )}
             </div>
@@ -227,7 +260,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </button>
           <button type="button" className="btn btn-primary" onClick={handleSave}>
             <Download size={14} />
-            {exceedsLimit ? tr('그대로 저장 (6MB 초과)', 'Save Anyway (>6MB)') : tr(`${format.toUpperCase()} 저장`, `Save ${format.toUpperCase()}`)}
+            {exceedsLimit ? tr(`그대로 저장 (${maxLabel} 초과)`, `Save Anyway (>${maxLabel})`) : tr(`${format.toUpperCase()} 저장`, `Save ${format.toUpperCase()}`)}
           </button>
         </div>
       </div>

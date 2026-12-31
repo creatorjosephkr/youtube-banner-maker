@@ -16,9 +16,10 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, SAFE_ZONES, type BannerDocument } from '../types/editor';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, SAFE_ZONES, isProfileDocument, type BannerDocument } from '../types/editor';
 import { renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureDocumentFontsLoaded } from '../utils/fontLoader';
+import { getYouTubeChannelPreviewData, type YouTubeChannelPreviewData } from '../services/tauriBridge';
 import { useI18n } from '../i18n';
 import thumbBannerGuide from '../assets/preview/thumb-banner-guide.jpg';
 import thumbDeskSetup from '../assets/preview/thumb-desk-setup.jpg';
@@ -49,10 +50,24 @@ const DUMMY_VIDEOS_EN = [
 
 export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, appTheme, onClose }) => {
   const { lang, tr } = useI18n();
+  const isProfile = isProfileDocument(doc);
+  const docWidth = doc.width || CANVAS_WIDTH;
+  const docHeight = doc.height || CANVAS_HEIGHT;
   const [device, setDevice] = useState<PreviewDevice>('pc');
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>(appTheme);
   const [bannerUrl, setBannerUrl] = useState<string>('');
+  const [channelData, setChannelData] = useState<YouTubeChannelPreviewData | null>(null);
   const [renderTick, setRenderTick] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    getYouTubeChannelPreviewData().then((data) => {
+      if (active && data) setChannelData(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isLight = previewTheme === 'light';
   const yt = isLight
@@ -93,14 +108,99 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
         shadow: '0 24px 60px rgba(0,0,0,0.65)',
       };
 
-  const channelName = tr('크리에이터 요셉', 'Creator Joseph');
-  const channelHandle = '@creatorjoseph';
-  const subscriberText = tr('구독자 12.8만명 · 동영상 142개', '128K subscribers · 142 videos');
-  const channelDesc = tr(
-    '크리에이티브 디자인, 일상 브이로그, 제작 팁을 매주 수·토요일에 업로드합니다.',
-    'Creative design, daily vlogs, and production tips every Wednesday & Saturday.'
+  const formatCount = (raw?: string | null) => {
+    if (!raw) return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return raw;
+    if (lang === 'ko') {
+      if (n >= 10000) return `${(n / 10000).toFixed(n >= 100000 ? 0 : 1)}만`;
+      return n.toLocaleString('ko-KR');
+    }
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}K`;
+    return n.toLocaleString('en-US');
+  };
+
+  const formatPublishedDate = (iso: string) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+  };
+
+  const channelName = channelData?.title || tr('크리에이터 요셉', 'Creator Joseph');
+  const channelHandle = channelData?.customUrl
+    ? channelData.customUrl.startsWith('@')
+      ? channelData.customUrl
+      : `@${channelData.customUrl}`
+    : '@creatorjoseph';
+  const subFormatted = formatCount(channelData?.subscriberCount);
+  const vidFormatted = formatCount(channelData?.videoCount);
+  const subscriberText =
+    channelData && (subFormatted || vidFormatted)
+      ? [
+          subFormatted ? tr(`구독자 ${subFormatted}명`, `${subFormatted} subscribers`) : null,
+          vidFormatted ? tr(`동영상 ${vidFormatted}개`, `${vidFormatted} videos`) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : tr('구독자 12.8만명 · 동영상 142개', '128K subscribers · 142 videos');
+  const channelDesc =
+    channelData?.description?.trim() ||
+    tr(
+      '크리에이티브 디자인, 일상 브이로그, 제작 팁을 매주 수·토요일에 업로드합니다.',
+      'Creative design, daily vlogs, and production tips every Wednesday & Saturday.'
+    );
+  const fallbackVideos = lang === 'ko' ? DUMMY_VIDEOS_KO : DUMMY_VIDEOS_EN;
+  const videos =
+    channelData && channelData.videos.length > 0
+      ? channelData.videos.map((v, idx) => ({
+          id: v.id,
+          title: v.title,
+          views: formatPublishedDate(v.publishedAt) || tr('최근 업로드', 'Recent'),
+          time: channelData.title,
+          duration: '',
+          grad: fallbackVideos[idx % fallbackVideos.length].grad,
+          thumb: v.thumbnailUrl,
+        }))
+      : fallbackVideos;
+
+  const avatarImgUrl = isProfile ? bannerUrl : channelData?.thumbnailUrl || '';
+  const displayBannerUrl = isProfile ? channelData?.bannerUrl || '' : bannerUrl;
+
+  const renderAvatarCircle = (size: number, fontSize: number, withBorder = false) => (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        background: 'linear-gradient(135deg, #fa8900, #e62e2d)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize,
+        fontWeight: 900,
+        color: '#fff',
+        flexShrink: 0,
+        overflow: 'hidden',
+        border: withBorder ? `2px solid ${yt.border}` : undefined,
+      }}
+    >
+      {avatarImgUrl ? (
+        <img
+          src={avatarImgUrl}
+          alt={channelName}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      ) : (
+        channelName.slice(0, 1).toUpperCase() || 'J'
+      )}
+    </div>
   );
-  const videos = lang === 'ko' ? DUMMY_VIDEOS_KO : DUMMY_VIDEOS_EN;
 
   useEffect(() => {
     let active = true;
@@ -114,16 +214,16 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
 
   useEffect(() => {
     const c = document.createElement('canvas');
-    c.width = CANVAS_WIDTH;
-    c.height = CANVAS_HEIGHT;
+    c.width = docWidth;
+    c.height = docHeight;
     const ctx = c.getContext('2d');
     if (!ctx) return;
     renderDocumentToCanvas(ctx, doc, {
       includeChecker: false,
       onAssetLoad: () => setRenderTick((t) => t + 1),
     });
-    setBannerUrl(c.toDataURL('image/jpeg', 0.92));
-  }, [doc, renderTick]);
+    setBannerUrl(c.toDataURL('image/png'));
+  }, [doc, docWidth, docHeight, renderTick]);
 
   // Exact crop mapping helper for a safe zone inside the 2560x1440 banner
   const cropImgStyle = useMemo(() => {
@@ -171,12 +271,22 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
         {/* Header */}
         <div className="modal-header" style={{ gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span>{tr('유튜브 채널 미리보기', 'YouTube Channel Preview')}</span>
+            <span>
+              {isProfile
+                ? tr('유튜브 프로필 미리보기', 'YouTube Profile Preview')
+                : tr('유튜브 채널 미리보기', 'YouTube Channel Preview')}
+            </span>
             <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>
-              {device === 'pc' && 'PC · 2560 × 423'}
-              {device === 'mobile' && `${tr('모바일', 'Mobile')} · 1546 × 423`}
-              {device === 'tablet' && `${tr('태블릿', 'Tablet')} · 1855 × 423`}
-              {device === 'tv' && 'TV · 2560 × 1440'}
+              {isProfile
+                ? `${docWidth} × ${docHeight}${channelData ? ` · ${channelData.title}` : ''}`
+                : (
+                  <>
+                    {device === 'pc' && 'PC · 2560 × 423'}
+                    {device === 'mobile' && `${tr('모바일', 'Mobile')} · 1546 × 423`}
+                    {device === 'tablet' && `${tr('태블릿', 'Tablet')} · 1855 × 423`}
+                    {device === 'tv' && 'TV · 2560 × 1440'}
+                  </>
+                )}
             </span>
           </div>
 
@@ -339,7 +449,21 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
                     background: '#000',
                   }}
                 >
-                  {bannerUrl && <img src={bannerUrl} alt="Banner" style={cropImgStyle.desktop} />}
+                  {displayBannerUrl ? (
+                    <img
+                      src={displayBannerUrl}
+                      alt="Banner"
+                      style={cropImgStyle.desktop}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        background: 'linear-gradient(120deg, #1e293b 0%, #334155 50%, #0f172a 100%)',
+                      }}
+                    />
+                  )}
                   {/* Mock Desktop Links Overlay */}
                   <div
                     style={{
@@ -364,24 +488,7 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
 
                 {/* Channel Header */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 18, padding: '16px 0 12px' }}>
-                  <div
-                    style={{
-                      width: 82,
-                      height: 82,
-                      borderRadius: '50%',
-                      background: 'linear-gradient(135deg, #fa8900, #e62e2d)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 28,
-                      fontWeight: 900,
-                      color: '#fff',
-                      flexShrink: 0,
-                      border: `2px solid ${yt.border}`,
-                    }}
-                  >
-                    J
-                  </div>
+                  {renderAvatarCircle(82, 28, true)}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                     <div style={{ fontSize: 22, fontWeight: 800, lineHeight: 1.2 }}>{channelName}</div>
                     <div style={{ fontSize: 12, color: yt.subText }}>
@@ -442,21 +549,23 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
                           alt={v.title}
                           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                         />
-                        <span
-                          style={{
-                            position: 'absolute',
-                            right: 6,
-                            bottom: 6,
-                            padding: '1px 5px',
-                            borderRadius: 4,
-                            background: 'rgba(0,0,0,0.78)',
-                            color: '#fff',
-                            fontSize: 11,
-                            fontWeight: 600,
-                          }}
-                        >
-                          {v.duration}
-                        </span>
+                        {v.duration && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              right: 6,
+                              bottom: 6,
+                              padding: '1px 5px',
+                              borderRadius: 4,
+                              background: 'rgba(0,0,0,0.78)',
+                              color: '#fff',
+                              fontSize: 11,
+                              fontWeight: 600,
+                            }}
+                          >
+                            {v.duration}
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.35, color: yt.text }}>{v.title}</div>
                       <div style={{ fontSize: 11, color: yt.mutedText }}>
@@ -502,28 +611,26 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
                   background: '#000',
                 }}
               >
-                {bannerUrl && <img src={bannerUrl} alt="Banner" style={cropImgStyle.mobile} />}
+                {displayBannerUrl ? (
+                  <img
+                    src={displayBannerUrl}
+                    alt="Banner"
+                    style={cropImgStyle.mobile}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      background: 'linear-gradient(120deg, #1e293b 0%, #334155 50%, #0f172a 100%)',
+                    }}
+                  />
+                )}
               </div>
 
               {/* Profile */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 6px 8px' }}>
-                <div
-                  style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: '50%',
-                    background: 'linear-gradient(135deg, #fa8900, #e62e2d)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 22,
-                    fontWeight: 900,
-                    color: '#fff',
-                    flexShrink: 0,
-                  }}
-                >
-                  J
-                </div>
+                {renderAvatarCircle(56, 22)}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
                   <div style={{ fontSize: 17, fontWeight: 800 }}>{channelName}</div>
                   <div style={{ fontSize: 11, color: yt.subText }}>{channelHandle}</div>
@@ -586,21 +693,23 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
                         alt={v.title}
                         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
-                      <span
-                        style={{
-                          position: 'absolute',
-                          right: 4,
-                          bottom: 4,
-                          padding: '1px 4px',
-                          borderRadius: 3,
-                          background: 'rgba(0,0,0,0.8)',
-                          color: '#fff',
-                          fontSize: 10,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {v.duration}
-                      </span>
+                      {v.duration && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            right: 4,
+                            bottom: 4,
+                            padding: '1px 4px',
+                            borderRadius: 3,
+                            background: 'rgba(0,0,0,0.8)',
+                            color: '#fff',
+                            fontSize: 10,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {v.duration}
+                        </span>
+                      )}
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                       <div style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.3, color: yt.text }}>{v.title}</div>
@@ -663,29 +772,27 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
                   background: '#000',
                 }}
               >
-                {bannerUrl && <img src={bannerUrl} alt="Banner" style={cropImgStyle.tablet} />}
+                {displayBannerUrl ? (
+                  <img
+                    src={displayBannerUrl}
+                    alt="Banner"
+                    style={cropImgStyle.tablet}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      background: 'linear-gradient(120deg, #1e293b 0%, #334155 50%, #0f172a 100%)',
+                    }}
+                  />
+                )}
               </div>
 
               {/* Channel Header */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 6px 10px', gap: 14 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
-                  <div
-                    style={{
-                      width: 68,
-                      height: 68,
-                      borderRadius: '50%',
-                      background: 'linear-gradient(135deg, #fa8900, #e62e2d)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 24,
-                      fontWeight: 900,
-                      color: '#fff',
-                      flexShrink: 0,
-                    }}
-                  >
-                    J
-                  </div>
+                  {renderAvatarCircle(68, 24)}
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 19, fontWeight: 800 }}>{channelName}</div>
                     <div style={{ fontSize: 12, color: yt.subText }}>{channelHandle} · {subscriberText}</div>
@@ -735,21 +842,23 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
                         alt={v.title}
                         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
-                      <span
-                        style={{
-                          position: 'absolute',
-                          right: 5,
-                          bottom: 5,
-                          padding: '1px 4px',
-                          borderRadius: 3,
-                          background: 'rgba(0,0,0,0.78)',
-                          color: '#fff',
-                          fontSize: 10,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {v.duration}
-                      </span>
+                      {v.duration && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            right: 5,
+                            bottom: 5,
+                            padding: '1px 4px',
+                            borderRadius: 3,
+                            background: 'rgba(0,0,0,0.78)',
+                            color: '#fff',
+                            fontSize: 10,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {v.duration}
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.3, color: yt.text }}>{v.title}</div>
                     <div style={{ fontSize: 11, color: yt.mutedText }}>{v.views} · {v.time}</div>
@@ -776,7 +885,21 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
                 }}
               >
                 {/* Full 2560 x 1440 Banner */}
-                {bannerUrl && <img src={bannerUrl} alt="Banner" style={cropImgStyle.tv} />}
+                {displayBannerUrl ? (
+                  <img
+                    src={displayBannerUrl}
+                    alt="Banner"
+                    style={cropImgStyle.tv}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      background: 'linear-gradient(120deg, #1e293b 0%, #334155 50%, #0f172a 100%)',
+                    }}
+                  />
+                )}
 
                 {/* Subtle TV UI gradient vignette */}
                 <div
@@ -826,21 +949,7 @@ export const YouTubePreviewModal: React.FC<YouTubePreviewModalProps> = ({ doc, a
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <div
-                        style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: '50%',
-                          background: 'linear-gradient(135deg, #fa8900, #e62e2d)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: 18,
-                          fontWeight: 900,
-                        }}
-                      >
-                        J
-                      </div>
+                      {renderAvatarCircle(44, 18)}
                       <div>
                         <div style={{ fontSize: 18, fontWeight: 800, textShadow: '0 2px 6px rgba(0,0,0,0.7)' }}>
                           {channelName}

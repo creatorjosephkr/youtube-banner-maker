@@ -336,18 +336,23 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   }, [selectedIds, layer?.id, layer?.type]);
 
   const fitCoverImage = (l: CanvasLayer & { type: 'image' }, mode: 'cover' | 'contain') => {
-    const imgRatio = l.props.naturalWidth / Math.max(1, l.props.naturalHeight);
-    const canvasRatio = CANVAS_WIDTH / CANVAS_HEIGHT;
-    let w = CANVAS_WIDTH;
-    let h = CANVAS_HEIGHT;
+    const docW = doc.width || CANVAS_WIDTH;
+    const docH = doc.height || CANVAS_HEIGHT;
+    const crop = l.props.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+    const effW = Math.max(1, l.props.naturalWidth * (crop.w || 1));
+    const effH = Math.max(1, l.props.naturalHeight * (crop.h || 1));
+    const imgRatio = effW / effH;
+    const canvasRatio = docW / docH;
+    let w = docW;
+    let h = docH;
     if (mode === 'cover') {
-      if (imgRatio > canvasRatio) w = CANVAS_HEIGHT * imgRatio;
-      else h = CANVAS_WIDTH / imgRatio;
+      if (imgRatio > canvasRatio) w = docH * imgRatio;
+      else h = docW / imgRatio;
     } else {
-      if (imgRatio > canvasRatio) h = CANVAS_WIDTH / imgRatio;
-      else w = CANVAS_HEIGHT * imgRatio;
+      if (imgRatio > canvasRatio) h = docW / imgRatio;
+      else w = docH * imgRatio;
     }
-    onUpdateLayer(l.id, { x: (CANVAS_WIDTH - w) / 2, y: (CANVAS_HEIGHT - h) / 2, width: w, height: h }, true);
+    onUpdateLayer(l.id, { x: (docW - w) / 2, y: (docH - h) / 2, width: w, height: h }, true);
   };
 
   return (
@@ -857,10 +862,26 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               <div className="panel-card">
                 <div className="panel-card-title">{tr('이미지 편집', 'Image Options')}</div>
                 <div className="grid-2">
-                  <button type="button" className="btn btn-sm" onClick={() => fitCoverImage(layer, 'cover')}>
+                  <button
+                    type="button"
+                    className="btn btn-sm custom-tooltip"
+                    data-tooltip={tr(
+                      '빈 여백 없이 캔버스 전체를 꽉 채웁니다. 비율이 다르면 넘치는 부분이 잘릴 수 있습니다.',
+                      'Fills the entire canvas with no empty space. Edges may be cropped if aspect ratios differ.'
+                    )}
+                    onClick={() => fitCoverImage(layer, 'cover')}
+                  >
                     <Maximize size={12} /> {tr('캔버스 채우기', 'Fill Canvas')}
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => fitCoverImage(layer, 'contain')}>
+                  <button
+                    type="button"
+                    className="btn btn-sm custom-tooltip custom-tooltip-right"
+                    data-tooltip={tr(
+                      '이미지 전체가 잘리지 않고 캔버스 안에 다 보이도록 맞춥니다. 비율이 다르면 여백이 생길 수 있습니다.',
+                      'Fits the entire image inside the canvas without cropping. Empty margins may appear if aspect ratios differ.'
+                    )}
+                    onClick={() => fitCoverImage(layer, 'contain')}
+                  >
                     {tr('캔버스 맞추기', 'Fit Canvas')}
                   </button>
                   <button type="button" className={`btn btn-sm ${layer.props.flipX ? 'btn-active' : ''}`} onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipX: !layer.props.flipX } }, true)}>

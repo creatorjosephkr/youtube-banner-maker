@@ -4,6 +4,7 @@ import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   SAFE_ZONES,
+  isProfileDocument,
   type BannerDocument,
   type CanvasLayer,
   type ClipartItem,
@@ -278,6 +279,9 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   theme = 'dark',
 }) => {
   const { tr } = useI18n();
+  const docWidth = doc.width || CANVAS_WIDTH;
+  const docHeight = doc.height || CANVAS_HEIGHT;
+  const isProfile = isProfileDocument(doc);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const topRulerRef = useRef<HTMLCanvasElement>(null);
@@ -672,13 +676,13 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     const { major, minor } = chooseTickStep(zoom);
     const curHover = hoverDocRef.current;
 
-    const docToScreenX = (dx: number) => stageSize.w / 2 + pan.x + (dx - CANVAS_WIDTH / 2) * zoom;
-    const docToScreenY = (dy: number) => stageSize.h / 2 + pan.y + (dy - CANVAS_HEIGHT / 2) * zoom;
+    const docToScreenX = (dx: number) => stageSize.w / 2 + pan.x + (dx - docWidth / 2) * zoom;
+    const docToScreenY = (dy: number) => stageSize.h / 2 + pan.y + (dy - docHeight / 2) * zoom;
 
-    const minDocX = (0 - stageSize.w / 2 - pan.x) / zoom + CANVAS_WIDTH / 2;
-    const maxDocX = (stageSize.w - stageSize.w / 2 - pan.x) / zoom + CANVAS_WIDTH / 2;
-    const minDocY = (0 - stageSize.h / 2 - pan.y) / zoom + CANVAS_HEIGHT / 2;
-    const maxDocY = (stageSize.h - stageSize.h / 2 - pan.y) / zoom + CANVAS_HEIGHT / 2;
+    const minDocX = (0 - stageSize.w / 2 - pan.x) / zoom + docWidth / 2;
+    const maxDocX = (stageSize.w - stageSize.w / 2 - pan.x) / zoom + docWidth / 2;
+    const minDocY = (0 - stageSize.h / 2 - pan.y) / zoom + docHeight / 2;
+    const maxDocY = (stageSize.h - stageSize.h / 2 - pan.y) / zoom + docHeight / 2;
 
     const rootStyle = getComputedStyle(document.documentElement);
     const isLight = theme === 'light';
@@ -705,7 +709,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
         // Highlight canvas span (0..2560)
         const sx0 = Math.max(0, docToScreenX(0));
-        const sx1 = Math.min(stageSize.w, docToScreenX(CANVAS_WIDTH));
+        const sx1 = Math.min(stageSize.w, docToScreenX(docWidth));
         ctx.fillStyle = rulerSpan;
         ctx.fillRect(sx0, 0, Math.max(0, sx1 - sx0), RULER_SIZE);
 
@@ -779,7 +783,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
         // Highlight canvas span (0..1440)
         const sy0 = Math.max(0, docToScreenY(0));
-        const sy1 = Math.min(stageSize.h, docToScreenY(CANVAS_HEIGHT));
+        const sy1 = Math.min(stageSize.h, docToScreenY(docHeight));
         ctx.fillStyle = rulerSpan;
         ctx.fillRect(0, sy0, RULER_SIZE, Math.max(0, sy1 - sy0));
 
@@ -840,7 +844,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         }
       }
     }
-  }, [safeZone.showRulers, stageSize, zoom, pan, theme]);
+  }, [safeZone.showRulers, stageSize, zoom, pan, theme, docWidth, docHeight]);
 
   useEffect(() => {
     drawRulers();
@@ -869,11 +873,11 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       const cx = clientX - rect.left - rect.width / 2 - pan.x;
       const cy = clientY - rect.top - rect.height / 2 - pan.y;
       return {
-        x: cx / zoom + CANVAS_WIDTH / 2,
-        y: cy / zoom + CANVAS_HEIGHT / 2,
+        x: cx / zoom + docWidth / 2,
+        y: cy / zoom + docHeight / 2,
       };
     },
-    [zoom, pan]
+    [zoom, pan, docWidth, docHeight]
   );
 
   const getVisualRotation = (l: CanvasLayer): number => {
@@ -1740,8 +1744,12 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       const snaps: { x?: number; y?: number } = {};
       if (safeZone.snapEnabled && !e.altKey && !e.metaKey && !e.ctrlKey) {
         const tol = 12 / Math.max(0.25, zoom);
-        const snapTargetsX = [CANVAS_WIDTH / 2, SAFE_ZONES.allDevices.x, SAFE_ZONES.allDevices.x + SAFE_ZONES.allDevices.width];
-        const snapTargetsY = [CANVAS_HEIGHT / 2, SAFE_ZONES.allDevices.y, SAFE_ZONES.allDevices.y + SAFE_ZONES.allDevices.height];
+        const snapTargetsX = isProfile
+          ? [docWidth / 2, 0, docWidth]
+          : [docWidth / 2, SAFE_ZONES.allDevices.x, SAFE_ZONES.allDevices.x + SAFE_ZONES.allDevices.width];
+        const snapTargetsY = isProfile
+          ? [docHeight / 2, 0, docHeight]
+          : [docHeight / 2, SAFE_ZONES.allDevices.y, SAFE_ZONES.allDevices.y + SAFE_ZONES.allDevices.height];
         for (const tx of snapTargetsX) {
           if (Math.abs(nx + layer.width / 2 - tx) < tol) {
             nx = tx - layer.width / 2;
@@ -2361,14 +2369,14 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     const crop = bgImg.crop ?? { x: 0, y: 0, w: 1, h: 1 };
     const effW = Math.max(1, bgImg.naturalWidth * crop.w);
     const effH = Math.max(1, bgImg.naturalHeight * crop.h);
-    const coverScale = Math.max(CANVAS_WIDTH / effW, CANVAS_HEIGHT / effH);
+    const coverScale = Math.max(docWidth / effW, docHeight / effH);
     const baseW = effW * coverScale;
     const baseH = effH * coverScale;
     const scale = Math.max(0.1, bgImg.scale ?? 1);
     const w = baseW * scale;
     const h = baseH * scale;
-    const cx = CANVAS_WIDTH / 2 + (bgImg.offsetX ?? 0);
-    const cy = CANVAS_HEIGHT / 2 + (bgImg.offsetY ?? 0);
+    const cx = docWidth / 2 + (bgImg.offsetX ?? 0);
+    const cy = docHeight / 2 + (bgImg.offsetY ?? 0);
     return { x: cx - w / 2, y: cy - h / 2, w, h, baseW, baseH, rot: bgImg.rotation ?? 0 };
   };
 
@@ -2578,8 +2586,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
             position: 'absolute',
             left: '50%',
             top: '50%',
-            width: CANVAS_WIDTH,
-            height: CANVAS_HEIGHT,
+            width: docWidth,
+            height: docHeight,
             transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             transformOrigin: 'center center',
             boxShadow: '0 24px 80px rgba(0,0,0,0.55)',
@@ -2589,17 +2597,17 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           <canvas
             ref={canvasRef}
             data-main-canvas="true"
-            width={CANVAS_WIDTH}
-            height={CANVAS_HEIGHT}
-            style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT, display: 'block' }}
+            width={docWidth}
+            height={docHeight}
+            style={{ width: docWidth, height: docHeight, display: 'block' }}
           />
 
           {/* Device Preview Mask */}
-          {safeZone.previewDevice !== 'none' && (
-            <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+          {!isProfile && safeZone.previewDevice !== 'none' && (
+            <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
               <defs>
                 <mask id="artmaru-device-mask">
-                  <rect x={0} y={0} width={CANVAS_WIDTH} height={CANVAS_HEIGHT} fill="white" />
+                  <rect x={0} y={0} width={docWidth} height={docHeight} fill="white" />
                   {safeZone.previewDevice === 'mobile' && (
                     <rect x={SAFE_ZONES.allDevices.x} y={SAFE_ZONES.allDevices.y} width={SAFE_ZONES.allDevices.width} height={SAFE_ZONES.allDevices.height} fill="black" />
                   )}
@@ -2607,16 +2615,104 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                     <rect x={SAFE_ZONES.desktop.x} y={SAFE_ZONES.desktop.y} width={SAFE_ZONES.desktop.width} height={SAFE_ZONES.desktop.height} fill="black" />
                   )}
                   {safeZone.previewDevice === 'tv' && (
-                    <rect x={0} y={0} width={CANVAS_WIDTH} height={CANVAS_HEIGHT} fill="black" />
+                    <rect x={0} y={0} width={docWidth} height={docHeight} fill="black" />
                   )}
                 </mask>
               </defs>
-              <rect x={0} y={0} width={CANVAS_WIDTH} height={CANVAS_HEIGHT} fill="rgba(0,0,0,0.78)" mask="url(#artmaru-device-mask)" />
+              <rect x={0} y={0} width={docWidth} height={docHeight} fill="rgba(0,0,0,0.78)" mask="url(#artmaru-device-mask)" />
             </svg>
           )}
 
           {/* Safe Zone Guides Overlay (white on dark/blue/mid backgrounds, dark on bright/white backgrounds) */}
-          {safeZone.enabled && (() => {
+          {safeZone.enabled && isProfile && (() => {
+            const useShadow = Boolean(safeZone.guideShadow);
+            const fg = guideDarkText ? '#0F172A' : '#FFFFFF';
+            const fgSoft = guideDarkText ? 'rgba(15,23,42,0.5)' : 'rgba(255,255,255,0.5)';
+            const halo = useShadow ? (guideDarkText ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)') : 'none';
+            const shadow = useShadow
+              ? guideDarkText
+                ? 'drop-shadow(0 0 1.5px rgba(255,255,255,0.9))'
+                : 'drop-shadow(0 0 1.5px rgba(0,0,0,0.85)) drop-shadow(0 1px 2px rgba(0,0,0,0.6))'
+              : 'none';
+            const cx = docWidth / 2;
+            const cy = docHeight / 2;
+            const r = Math.min(docWidth, docHeight) / 2;
+            return (
+              <svg
+                viewBox={`0 0 ${docWidth} ${docHeight}`}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  pointerEvents: 'none',
+                  opacity: safeZone.guideOpacity ?? 0.75,
+                  filter: shadow,
+                }}
+              >
+                <defs>
+                  <mask id="artmaru-profile-circle-mask">
+                    <rect x={0} y={0} width={docWidth} height={docHeight} fill="white" />
+                    <circle cx={cx} cy={cy} r={r} fill="black" />
+                  </mask>
+                </defs>
+                {/* Dim cropped corner areas outside the circular YouTube profile frame */}
+                <rect
+                  x={0}
+                  y={0}
+                  width={docWidth}
+                  height={docHeight}
+                  fill="rgba(0,0,0,0.48)"
+                  mask="url(#artmaru-profile-circle-mask)"
+                />
+                {/* Outer square border */}
+                <rect
+                  x={0}
+                  y={0}
+                  width={docWidth}
+                  height={docHeight}
+                  fill="none"
+                  stroke={fgSoft}
+                  strokeWidth={px1}
+                  strokeDasharray={`${6 * px1} ${4 * px1}`}
+                />
+                {/* Circular safe zone outline */}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r - px1 * 0.6}
+                  fill="none"
+                  stroke={fg}
+                  strokeWidth={px1 * 1.6}
+                />
+                {/* Inner subtle padding guide (90%) */}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r * 0.9}
+                  fill="none"
+                  stroke={fgSoft}
+                  strokeWidth={px1}
+                  strokeDasharray={`${5 * px1} ${4 * px1}`}
+                />
+                {/* Center crosshairs */}
+                <line x1={cx} y1={cy - 14 * px1} x2={cx} y2={cy + 14 * px1} stroke={fgSoft} strokeWidth={px1} />
+                <line x1={cx - 14 * px1} y1={cy} x2={cx + 14 * px1} y2={cy} stroke={fgSoft} strokeWidth={px1} />
+                <text
+                  x={8 * px1}
+                  y={15 * px1}
+                  fill={fg}
+                  stroke={halo}
+                  strokeWidth={px1 * 2.2}
+                  style={{ paintOrder: 'stroke' }}
+                  fontSize={labelSize}
+                  fontWeight={700}
+                >
+                  {tr(`정원 안전 영역 (${docWidth}×${docHeight})`, `Circle Safe Zone (${docWidth}×${docHeight})`)}
+                </text>
+              </svg>
+            );
+          })()}
+
+          {safeZone.enabled && !isProfile && (() => {
             const useShadow = Boolean(safeZone.guideShadow);
             const fg = guideDarkText ? '#0F172A' : '#FFFFFF';
             const fgSoft = guideDarkText ? 'rgba(15,23,42,0.85)' : 'rgba(255,255,255,0.9)';
@@ -2628,7 +2724,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               : 'none';
             return (
               <svg
-                viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}
+                viewBox={`0 0 ${docWidth} ${docHeight}`}
                 style={{
                   position: 'absolute',
                   inset: 0,
@@ -2642,8 +2738,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                     <rect
                       x={0}
                       y={0}
-                      width={CANVAS_WIDTH}
-                      height={CANVAS_HEIGHT}
+                      width={docWidth}
+                      height={docHeight}
                       fill="none"
                       stroke={fgSoft}
                       strokeWidth={px1}
@@ -2744,15 +2840,15 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
           {/* Smart Snap Lines */}
           {(snapLines.x !== undefined || snapLines.y !== undefined) && (
-            <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-              {snapLines.x !== undefined && <line x1={snapLines.x} y1={0} x2={snapLines.x} y2={CANVAS_HEIGHT} stroke="#ff4241" strokeWidth={px1} />}
-              {snapLines.y !== undefined && <line x1={0} y1={snapLines.y} x2={CANVAS_WIDTH} y2={snapLines.y} stroke="#ff4241" strokeWidth={px1} />}
+            <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+              {snapLines.x !== undefined && <line x1={snapLines.x} y1={0} x2={snapLines.x} y2={docHeight} stroke="#ff4241" strokeWidth={px1} />}
+              {snapLines.y !== undefined && <line x1={0} y1={snapLines.y} x2={docWidth} y2={snapLines.y} stroke="#ff4241" strokeWidth={px1} />}
             </svg>
           )}
 
           {/* Live freehand brush preview */}
           {drag?.kind === 'drawFreehand' && drag.points.length > 0 && (
-            <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+            <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
               <polyline
                 points={drag.points.map((p) => `${p.x},${p.y}`).join(' ')}
                 fill="none"
@@ -2781,7 +2877,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
           {/* Live shape draw preview */}
           {drag?.kind === 'drawShape' && (
-            <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+            <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
               {drag.shapeKind === 'rectangle' && (
                 <rect
                   x={Math.min(drag.startDoc.x, drag.curDoc.x)}
@@ -2954,7 +3050,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
             const deg = (angle * 180) / Math.PI;
             const dash = opts.dashed ? `${lw * 2.5} ${lw * 1.5}` : undefined;
             return (
-              <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+              <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
                 {dist > 4 && (
                   <>
                     {isCurved && cp ? (
@@ -3017,7 +3113,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
             const h = Math.abs(drag.curDoc.y - drag.startDoc.y);
             if (w < 1 || h < 1) return null;
             return (
-              <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 31 }}>
+              <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 31 }}>
                 {drag.marqueeKind === 'rect' ? (
                   <>
                     <rect x={x} y={y} width={w} height={h} rx={Math.min(marqueeRadius, w / 2, h / 2)} ry={Math.min(marqueeRadius, w / 2, h / 2)} fill="rgba(56, 189, 248, 0.12)" stroke="#0f172a" strokeWidth={px1 * 2} />
@@ -3077,7 +3173,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                 {hasOps ? (
                   <>
                     <MarqueeUnifiedOverlay marquee={marquee} />
-                    <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 32 }}>
+                    <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 32 }}>
                       {renderSvgShape(marquee, 'hit-base', { fill: 'transparent', stroke: 'none', ...moveProps })}
                       {marquee.ops!.map((item, i) =>
                         item.op === 'add'
@@ -3087,7 +3183,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                     </svg>
                   </>
                 ) : (
-                  <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 31 }}>
+                  <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 31 }}>
                     {renderSvgShape(marquee, 'single-hit', { fill: 'rgba(56, 189, 248, 0.08)', stroke: '#0f172a', strokeWidth: px1 * 2.2, ...moveProps })}
                     {renderSvgShape(marquee, 'single-ants', { fill: 'none', stroke: '#ffffff', strokeWidth: px1 * 1.6, strokeDasharray: `${6 * px1} ${4 * px1}`, className: 'marquee-ants', style: { pointerEvents: 'none' } })}
                   </svg>
@@ -3154,7 +3250,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
           {/* Active Lasso preview */}
           {drag?.kind === 'drawLasso' && drag.points.length >= 2 && (
-            <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 32 }}>
+            <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 32 }}>
               <polygon
                 points={drag.points.map((p) => `${p.x},${p.y}`).join(' ')}
                 fill={
@@ -3179,7 +3275,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
             const canMoveLasso = polyLassoClosed && (activeTool === 'select' || activeTool === 'lasso' || activeTool === 'polygonalLasso');
             return (
               <>
-                <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 30 }}>
+                <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 30 }}>
                   {polyLassoClosed ? (
                     <polygon
                       points={polyLassoPoints.map((p) => `${p.x},${p.y}`).join(' ')}
@@ -3262,7 +3358,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           {/* Active Pen tool Bézier path preview with editable anchors & handles */}
           {penNodes.length > 0 && (
             <>
-              <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 30 }}>
+              <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 30 }}>
                 <path
                   d={penNodesToSvgPath(penNodes, penClosed, !penClosed && !penFinished && activeTool === 'pen' ? hoverDoc : null)}
                   fill={penClosed ? 'rgba(56, 189, 248, 0.12)' : 'none'}
@@ -3416,7 +3512,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
           {/* Active Polyline preview */}
           {polyPoints.length > 0 && hoverDoc && (
-            <svg viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+            <svg viewBox={`0 0 ${docWidth} ${docHeight}`} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
               <polyline
                 points={[...polyPoints, hoverDoc].map((p) => `${p.x},${p.y}`).join(' ')}
                 fill="none"
@@ -3644,7 +3740,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               return (
                 <>
                   <svg
-                    viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}
+                    viewBox={`0 0 ${docWidth} ${docHeight}`}
                     style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 20 }}
                   >
                     <line
@@ -4128,9 +4224,9 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               return (
                 <>
                   <svg
-                    width={CANVAS_WIDTH}
-                    height={CANVAS_HEIGHT}
-                    viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}
+                    width={docWidth}
+                    height={docHeight}
+                    viewBox={`0 0 ${docWidth} ${docHeight}`}
                     style={{
                       position: 'absolute',
                       inset: 0,
@@ -4934,8 +5030,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
 
         {/* Floating hint tooltip while drawing polyline, pen path, polygonal lasso, or click-to-click arrow */}
         {(polyPoints.length > 0 || (penNodes.length > 0 && !penClosed && !penFinished) || (polyLassoPoints.length > 0 && !polyLassoClosed) || pendingArrow) && hoverDoc && (() => {
-          const sx = stageSize.w / 2 + pan.x + (hoverDoc.x - CANVAS_WIDTH / 2) * zoom;
-          const sy = stageSize.h / 2 + pan.y + (hoverDoc.y - CANVAS_HEIGHT / 2) * zoom;
+          const sx = stageSize.w / 2 + pan.x + (hoverDoc.x - docWidth / 2) * zoom;
+          const sy = stageSize.h / 2 + pan.y + (hoverDoc.y - docHeight / 2) * zoom;
           return (
             <div
               style={{

@@ -470,6 +470,34 @@ export async function uploadYouTubeBanner(dataUrl: string): Promise<YouTubeUploa
   return await invoke<YouTubeUploadResult>('youtube_upload_banner', { dataUrl });
 }
 
+export interface YouTubePreviewVideo {
+  id: string;
+  title: string;
+  thumbnailUrl: string;
+  publishedAt: string;
+}
+
+export interface YouTubeChannelPreviewData {
+  channelId: string;
+  title: string;
+  customUrl?: string | null;
+  description?: string | null;
+  thumbnailUrl?: string | null;
+  bannerUrl?: string | null;
+  subscriberCount?: string | null;
+  videoCount?: string | null;
+  videos: YouTubePreviewVideo[];
+}
+
+export async function getYouTubeChannelPreviewData(): Promise<YouTubeChannelPreviewData | null> {
+  if (!isTauri()) return null;
+  try {
+    return await invoke<YouTubeChannelPreviewData | null>('youtube_get_channel_preview_data');
+  } catch {
+    return null;
+  }
+}
+
 export interface CustomTemplateItem {
   id: string;
   name: string;

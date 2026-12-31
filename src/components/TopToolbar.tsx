@@ -37,6 +37,9 @@ export type ObjectAlignAction = 'left' | 'centerH' | 'right' | 'top' | 'centerV'
 
 interface TopToolbarProps {
   docName: string;
+  docWidth?: number;
+  docHeight?: number;
+  isProfile?: boolean;
   dirty: boolean;
   theme: 'light' | 'dark';
   zoom: number;
@@ -69,6 +72,9 @@ interface TopToolbarProps {
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
   docName,
+  docWidth = 2560,
+  docHeight = 1440,
+  isProfile = false,
   dirty,
   theme,
   zoom,
@@ -193,12 +199,14 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               <div className="safezone-popover">
                 <div className="panel-card-title">
                   <span>{tr('안전영역 표시 설정', 'Safe Zone Display')}</span>
-                  <span style={{ fontWeight: 500 }}>2560×1440</span>
+                  <span style={{ fontWeight: 500 }}>{docWidth}×{docHeight}</span>
                 </div>
                 <label className="field-row" style={{ cursor: 'pointer' }}>
-                  <span>{tr('전체 표시 (On/Off)', 'Show All (On/Off)')}</span>
+                  <span>{isProfile ? tr('정원 안전영역 표시 (On/Off)', 'Show Circle Safe Zone') : tr('전체 표시 (On/Off)', 'Show All (On/Off)')}</span>
                   <input type="checkbox" checked={safeZone.enabled} onChange={(e) => onChangeSafeZone({ ...safeZone, enabled: e.target.checked })} />
                 </label>
+                {!isProfile && (
+                  <>
                 <label className="field-row" style={{ cursor: 'pointer' }}>
                   <span>{tr('모든 기기 (1546×423)', 'All Devices (1546×423)')}</span>
                   <input type="checkbox" checked={safeZone.showAllDevices} onChange={(e) => onChangeSafeZone({ ...safeZone, showAllDevices: e.target.checked })} />
@@ -219,6 +227,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   <span>{tr('링크 배지 가이드', 'Link Badge Guide')}</span>
                   <input type="checkbox" checked={safeZone.showDesktopLinks} onChange={(e) => onChangeSafeZone({ ...safeZone, showDesktopLinks: e.target.checked })} />
                 </label>
+                  </>
+                )}
                 <label className="field-row" style={{ cursor: 'pointer' }}>
                   <span>{tr('눈금자 / 스마트 스냅', 'Rulers / Smart Snap')}</span>
                   <span style={{ display: 'flex', gap: 6 }}>
@@ -247,6 +257,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                     onChange={(e) => onChangeSafeZone({ ...safeZone, guideShadow: e.target.checked })}
                   />
                 </label>
+                {!isProfile && (
                 <div style={{ borderTop: '1px solid var(--border)', paddingTop: 6 }}>
                   <div className="field-label" style={{ marginBottom: 4 }}>{tr('기기 미리보기 마스크', 'Device Preview Mask')}</div>
                   <div className="grid-4">
@@ -269,6 +280,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                     ))}
                   </div>
                 </div>
+                )}
               </div>
             </>
           )}
@@ -405,10 +417,10 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           className="btn btn-primary btn-sm"
           onClick={onOpenExport}
-          title={`${docName}${dirty ? ' *' : ''} ${tr('배너 이미지 저장', 'Save Banner Image')}`}
+          title={`${docName}${dirty ? ' *' : ''} ${isProfile ? tr('프로필 이미지 저장', 'Save Profile Image') : tr('배너 이미지 저장', 'Save Banner Image')}`}
         >
           <Download size={13} />
-          <span>{tr('배너 이미지 저장', 'Save Banner Image')}</span>
+          <span>{isProfile ? tr('프로필 이미지 저장', 'Save Profile Image') : tr('배너 이미지 저장', 'Save Banner Image')}</span>
         </button>
         <button
           type="button"
@@ -420,7 +432,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             fontWeight: 600,
           }}
           onClick={onOpenYouTubePublish}
-          title={tr('현재 배너를 내 유튜브 채널에 바로 적용', 'Apply this banner directly to your YouTube channel')}
+          title={
+            isProfile
+              ? tr('프로필 이미지를 내 유튜브 채널에 등록', 'Apply this profile picture to your YouTube channel')
+              : tr('현재 배너를 내 유튜브 채널에 바로 적용', 'Apply this banner directly to your YouTube channel')
+          }
         >
           <Youtube size={14} />
           <span>{tr('내 채널에 등록하기', 'Apply to Channel')}</span>
