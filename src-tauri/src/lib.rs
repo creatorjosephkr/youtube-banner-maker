@@ -261,6 +261,7 @@ pub fn run() {
             export::save_exported_image,
             export::reveal_in_folder,
             export::read_file_as_data_url,
+            export::convert_vector_bytes_to_data_url,
             youtube::youtube_get_status,
             youtube::youtube_save_oauth_config,
             youtube::youtube_connect_account,

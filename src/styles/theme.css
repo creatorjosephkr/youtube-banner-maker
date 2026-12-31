@@ -390,7 +390,7 @@ input, textarea, [contenteditable='true'] {
   min-height: 0;
   position: relative;
   background: var(--bg-canvas-stage);
-  overflow: hidden;
+  overflow: clip;
   display: flex;
   align-items: center;
   justify-content: center;

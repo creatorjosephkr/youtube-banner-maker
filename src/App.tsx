@@ -47,6 +47,7 @@ import {
   pickImagePaths,
   pickProjectOpenPath,
   pickProjectSavePath,
+  convertVectorBytesToDataUrl,
   readFileAsDataUrl,
   refreshRecentProjects,
   renameRecentProject,
@@ -57,7 +58,8 @@ import {
   setDialogLanguage,
 } from './services/tauriBridge';
 import { I18nProvider, type Language } from './i18n';
-import { renderThumbnailDataUrl } from './utils/canvasRender';
+import { clearAdjustedCache, normalizeSvgDataUrl, renderThumbnailDataUrl } from './utils/canvasRender';
+import { decomposeSvgToLayers, isSvgDataUrl } from './utils/svgVector';
 import {
   getDefaultWeightForFont,
   getFontSupportedWeights,
@@ -89,6 +91,7 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { WindowsTitleBar } from './components/WindowsTitleBar';
 import { ShapeCreateModal } from './components/ShapeCreateModal';
 import { SampleBgModal } from './components/SampleBgModal';
+import { VectorEditModal } from './components/VectorEditModal';
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
 const MAX_HISTORY = 50;
@@ -377,6 +380,7 @@ export default function App() {
   const [fontModalOpen, setFontModalOpen] = useState(false);
   const [clipartModalOpen, setClipartModalOpen] = useState(false);
   const [bgRemoveOpen, setBgRemoveOpen] = useState(false);
+  const [vectorEditLayerId, setVectorEditLayerId] = useState<string | null>(null);
   const [shapeImageOpen, setShapeImageOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
@@ -454,9 +458,15 @@ export default function App() {
     }
   }, [settings.theme]);
 
-  // Fit zoom helper
+  // Fit zoom helper (always centered on the canvas itself regardless of off-canvas elements)
   const fitZoom = useCallback(() => {
-    const { w, h } = viewportSizeRef.current;
+    const stageEl = document.querySelector('.canvas-region') as HTMLElement | null;
+    if (stageEl) {
+      stageEl.scrollLeft = 0;
+      stageEl.scrollTop = 0;
+    }
+    const w = stageEl?.clientWidth || viewportSizeRef.current.w;
+    const h = stageEl?.clientHeight || viewportSizeRef.current.h;
     const pad = 64;
     const next = clamp(Math.min((w - pad) / CANVAS_WIDTH, (h - pad) / CANVAS_HEIGHT), 0.12, 2);
     setZoom(next);
@@ -719,6 +729,8 @@ export default function App() {
 
   const insertImageDataUrl = useCallback(
     (name: string, dataUrl: string, keepOriginalSize = false) => {
+      const isSvg = dataUrl.startsWith('data:image/svg+xml');
+      const finalUrl = isSvg ? normalizeSvgDataUrl(dataUrl) : dataUrl;
       const img = new Image();
       img.onload = () => {
         const nw = img.naturalWidth || 800;
@@ -740,7 +752,7 @@ export default function App() {
           height: h,
           rotation: 0,
           props: {
-            src: dataUrl,
+            src: finalUrl,
             naturalWidth: nw,
             naturalHeight: nh,
             flipX: false,
@@ -755,26 +767,63 @@ export default function App() {
         setDoc((prev) => ({ ...prev, layers: [...prev.layers, newLayer] }));
         setActiveTool('select');
       };
-      img.src = dataUrl;
+      img.src = finalUrl;
     },
     [commitHistory]
   );
+
+  const readDroppedImageToDataUrl = useCallback(async (file: File): Promise<string | null> => {
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const isVector = ext === 'svg' || ext === 'eps' || ext === 'ai';
+    if (!file.type.startsWith('image/') && !isVector) return null;
+
+    if ((ext === 'eps' || ext === 'ai') && isTauri()) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) {
+        bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      }
+      return await convertVectorBytesToDataUrl(ext, btoa(bin));
+    }
+    if (ext === 'eps' || ext === 'ai') {
+      throw new Error(tr('EPS/AI 파일은 데스크톱 앱에서 불러올 수 있습니다.', 'EPS/AI files are supported in the desktop app.'));
+    }
+
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== 'string') {
+          reject(new Error('Invalid file data'));
+          return;
+        }
+        let url = reader.result;
+        if (ext === 'svg' && !url.startsWith('data:image/svg+xml')) {
+          const idx = url.indexOf(',');
+          if (idx >= 0) url = `data:image/svg+xml;base64,${url.slice(idx + 1)}`;
+        }
+        resolve(url);
+      };
+      reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
+      reader.readAsDataURL(file);
+    });
+  }, [tr]);
 
   const handleImageFiles = useCallback(
     (files: FileList | null) => {
       if (!files) return;
       Array.from(files).forEach((file) => {
-        if (!file.type.startsWith('image/')) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') {
-            insertImageDataUrl(file.name.replace(/\.[^.]+$/, ''), reader.result);
-          }
-        };
-        reader.readAsDataURL(file);
+        void readDroppedImageToDataUrl(file)
+          .then((dataUrl) => {
+            if (dataUrl) {
+              insertImageDataUrl(file.name.replace(/\.[^.]+$/, ''), dataUrl);
+            }
+          })
+          .catch((e) => {
+            notify(tr(`이미지 불러오기 실패: ${String(e)}`, `Failed to import image: ${String(e)}`));
+          });
       });
     },
-    [insertImageDataUrl]
+    [readDroppedImageToDataUrl, insertImageDataUrl, notify, tr]
   );
 
   const handleInsertImageClick = useCallback(async () => {
@@ -1274,6 +1323,83 @@ export default function App() {
     notify(tr('그룹을 해제했습니다.', 'Ungrouped objects.'));
   }, [doc.layers, selectedIds, commitHistory, notify, tr]);
 
+  const handleSetClippingMask = useCallback(() => {
+    if (selectedIds.length < 2) return;
+    const selectedOrdered = doc.layers.filter((l) => selectedIds.includes(l.id));
+    if (selectedOrdered.length < 2) return;
+    const maskBase = selectedOrdered[0];
+    const clippedIds = new Set(selectedOrdered.slice(1).map((l) => l.id));
+
+    commitHistory();
+    setDoc((prev) => {
+      const baseIdx = prev.layers.findIndex((l) => l.id === maskBase.id);
+      if (baseIdx < 0) return prev;
+      const before: CanvasLayer[] = [];
+      const clipped: CanvasLayer[] = [];
+      const after: CanvasLayer[] = [];
+      prev.layers.forEach((l, idx) => {
+        if (l.id === maskBase.id) return;
+        if (clippedIds.has(l.id)) {
+          clipped.push({ ...l, clipMaskId: maskBase.id, isClipMaskBase: false });
+        } else if (idx < baseIdx) {
+          before.push(l);
+        } else {
+          after.push(l);
+        }
+      });
+      const updatedBase: CanvasLayer = { ...maskBase, isClipMaskBase: true, clipMaskId: null };
+      return { ...prev, layers: [...before, updatedBase, ...clipped, ...after] };
+    });
+    notify(tr('클리핑 마스크를 설정했습니다. (아래쪽 레이어가 마스크 영역)', 'Applied clipping mask. (Bottom layer acts as mask)'));
+  }, [doc.layers, selectedIds, commitHistory, notify, tr]);
+
+  const handleDecomposeSvg = useCallback(
+    (layerId: string) => {
+      const target = doc.layers.find((l) => l.id === layerId);
+      if (!target || (target.type !== 'image' && target.type !== 'clipart') || !isSvgDataUrl(target.props.src)) {
+        return;
+      }
+      const decomposed = decomposeSvgToLayers(target, uid);
+      if (!decomposed || decomposed.length <= 1) {
+        notify(tr('분해할 수 있는 하위 벡터 요소가 1개 이하입니다.', 'No multiple SVG elements found to split.'));
+        return;
+      }
+      commitHistory();
+      setDoc((prev) => {
+        const idx = prev.layers.findIndex((l) => l.id === layerId);
+        if (idx < 0) return prev;
+        const next = [...prev.layers];
+        next.splice(idx, 1, ...decomposed);
+        return { ...prev, layers: next };
+      });
+      setSelectedIds(decomposed.map((l) => l.id));
+      setDirty(true);
+      notify(tr(`SVG를 ${decomposed.length}개 레이어로 분해했습니다.`, `Split SVG into ${decomposed.length} layers.`));
+    },
+    [doc.layers, commitHistory, notify, tr]
+  );
+
+  const handleReleaseClippingMask = useCallback(() => {
+    const maskIds = new Set<string>();
+    for (const l of doc.layers) {
+      if (!selectedIds.includes(l.id)) continue;
+      if (l.clipMaskId) maskIds.add(l.clipMaskId);
+      if (l.isClipMaskBase) maskIds.add(l.id);
+    }
+    if (maskIds.size === 0) return;
+    commitHistory();
+    setDoc((prev) => ({
+      ...prev,
+      layers: prev.layers.map((l) => {
+        if (maskIds.has(l.id) || (l.clipMaskId && maskIds.has(l.clipMaskId))) {
+          return { ...l, clipMaskId: null, isClipMaskBase: false };
+        }
+        return l;
+      }),
+    }));
+    notify(tr('클리핑 마스크를 해제했습니다.', 'Released clipping mask.'));
+  }, [doc.layers, selectedIds, commitHistory, notify, tr]);
+
   const handlePreviewTypographyPreset = useCallback((presetId: string) => {
     const preset = TYPOGRAPHY_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
@@ -1583,6 +1709,7 @@ export default function App() {
 
   const applyBackgroundImageDataUrl = useCallback(
     (name: string, dataUrl: string) => {
+      const finalUrl = dataUrl.startsWith('data:image/svg+xml') ? normalizeSvgDataUrl(dataUrl) : dataUrl;
       const img = new Image();
       img.onload = () => {
         commitHistory();
@@ -1593,7 +1720,7 @@ export default function App() {
             ...prev.background,
             mode: 'image',
             image: {
-              src: dataUrl,
+              src: finalUrl,
               name,
               naturalWidth: img.naturalWidth || 2560,
               naturalHeight: img.naturalHeight || 1440,
@@ -1617,7 +1744,7 @@ export default function App() {
         setInspectorTab('props');
         notify(tr('배경 이미지를 불러왔습니다.', 'Background image loaded.'));
       };
-      img.src = dataUrl;
+      img.src = finalUrl;
     },
     [commitHistory, notify, tr]
   );
@@ -1741,7 +1868,12 @@ export default function App() {
   const handleDeleteLayer = useCallback(
     (id: string) => {
       commitHistory();
-      setDoc((prev) => ({ ...prev, layers: prev.layers.filter((l) => l.id !== id) }));
+      setDoc((prev) => ({
+        ...prev,
+        layers: prev.layers
+          .filter((l) => l.id !== id)
+          .map((l) => (l.clipMaskId === id ? { ...l, clipMaskId: null } : l)),
+      }));
       setSelectedIds((prev) => prev.filter((x) => x !== id));
     },
     [commitHistory]
@@ -2036,13 +2168,48 @@ export default function App() {
     return () => window.removeEventListener('keydown', onPaste);
   }, [commitHistory, notify, tr]);
 
+  const handleMoveLayerOrder = useCallback(
+    (id: string, dir: 'up' | 'down' | 'top' | 'bottom') => {
+      const idx = doc.layers.findIndex((l) => l.id === id);
+      if (idx < 0) return;
+      const target =
+        dir === 'top'
+          ? doc.layers.length - 1
+          : dir === 'bottom'
+            ? 0
+            : dir === 'up'
+              ? Math.min(doc.layers.length - 1, idx + 1)
+              : Math.max(0, idx - 1);
+      if (target === idx) return;
+      commitHistory();
+      setDoc((prev) => {
+        const arr = [...prev.layers];
+        const curIdx = arr.findIndex((l) => l.id === id);
+        if (curIdx < 0) return prev;
+        const nextIdx =
+          dir === 'top'
+            ? arr.length - 1
+            : dir === 'bottom'
+              ? 0
+              : dir === 'up'
+                ? Math.min(arr.length - 1, curIdx + 1)
+                : Math.max(0, curIdx - 1);
+        if (nextIdx === curIdx) return prev;
+        const [moved] = arr.splice(curIdx, 1);
+        arr.splice(nextIdx, 0, moved);
+        return { ...prev, layers: arr };
+      });
+    },
+    [doc.layers, commitHistory]
+  );
+
   return (
     <I18nProvider lang={lang} onChangeLang={(next) => updateSettings({ ...settings, language: next })}>
       <div className="app-shell">
       <input
         ref={imageInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.svg,.eps,.ai"
         multiple
         hidden
         onChange={(e) => {
@@ -2053,18 +2220,20 @@ export default function App() {
       <input
         ref={bgImageInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.svg,.eps,.ai"
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file && file.type.startsWith('image/')) {
-            const reader = new FileReader();
-            reader.onload = () => {
-              if (typeof reader.result === 'string') {
-                applyBackgroundImageDataUrl(file.name.replace(/\.[^.]+$/, ''), reader.result);
-              }
-            };
-            reader.readAsDataURL(file);
+          if (file) {
+            void readDroppedImageToDataUrl(file)
+              .then((dataUrl) => {
+                if (dataUrl) {
+                  applyBackgroundImageDataUrl(file.name.replace(/\.[^.]+$/, ''), dataUrl);
+                }
+              })
+              .catch((err) => {
+                notify(tr(`이미지 불러오기 실패: ${String(err)}`, `Failed to import image: ${String(err)}`));
+              });
           }
           e.target.value = '';
         }}
@@ -2195,7 +2364,10 @@ export default function App() {
             }
           }}
           onInsertImage={handleInsertImageClick}
-          onOpenClipart={() => setClipartModalOpen(true)}
+          onOpenClipart={() => {
+            setActiveTool('clipart');
+            setClipartModalOpen(true);
+          }}
         />
 
         <CanvasViewport
@@ -2236,11 +2408,16 @@ export default function App() {
           onRemoveFromBackground={handleRemoveFromBackground}
           onSaveImageLayer={handleSaveImageLayer}
           onSaveImageToLibrary={handleSaveImageToLibrary}
+          onOpenVectorEdit={(id) => setVectorEditLayerId(id)}
+          onDecomposeSvg={handleDecomposeSvg}
           onUpdateBackground={handleUpdateBackground}
           onDuplicateLayer={handleDuplicateLayer}
           onDeleteLayer={handleDeleteLayer}
+          onMoveLayerOrder={handleMoveLayerOrder}
           onGroupSelected={handleGroupSelected}
           onUngroupSelected={handleUngroupSelected}
+          onSetClippingMask={handleSetClippingMask}
+          onReleaseClippingMask={handleReleaseClippingMask}
           typoPreviewLayers={typoPreview?.layers ?? null}
           onConfirmTypoPreview={handleConfirmTypoPreview}
           onCancelTypoPreview={() => setTypoPreview(null)}
@@ -2440,19 +2617,9 @@ export default function App() {
           onDeleteLayer={handleDeleteLayer}
           onGroupSelected={handleGroupSelected}
           onUngroupSelected={handleUngroupSelected}
-          onMoveLayerOrder={(id, dir) => {
-            commitHistory();
-            setDoc((prev) => {
-              const arr = [...prev.layers];
-              const idx = arr.findIndex((l) => l.id === id);
-              if (idx < 0) return prev;
-              const target = dir === 'up' ? Math.min(arr.length - 1, idx + 1) : Math.max(0, idx - 1);
-              if (target === idx) return prev;
-              const [moved] = arr.splice(idx, 1);
-              arr.splice(target, 0, moved);
-              return { ...prev, layers: arr };
-            });
-          }}
+          onSetClippingMask={handleSetClippingMask}
+          onReleaseClippingMask={handleReleaseClippingMask}
+          onMoveLayerOrder={handleMoveLayerOrder}
           onReorderLayers={(fromId, toId) => {
             commitHistory();
             setDoc((prev) => {
@@ -2682,6 +2849,8 @@ export default function App() {
           }}
           onOpenBgRemove={() => setBgRemoveOpen(true)}
           onOpenShapeImage={() => setShapeImageOpen(true)}
+          onOpenVectorEdit={(id) => setVectorEditLayerId(id)}
+          onDecomposeSvg={handleDecomposeSvg}
           onInsertTypographyPreset={handlePreviewTypographyPreset}
           activeTypoPreviewId={typoPreview?.presetId ?? null}
           radialCenterEdit={radialCenterEdit}
@@ -2784,6 +2953,40 @@ export default function App() {
       </footer>
 
       {/* Modals */}
+      {vectorEditLayerId && (() => {
+        const target = doc.layers.find((l) => l.id === vectorEditLayerId);
+        if (!target || (target.type !== 'image' && target.type !== 'clipart') || !isSvgDataUrl(target.props.src)) {
+          return null;
+        }
+        return (
+          <VectorEditModal
+            open
+            layerName={target.name}
+            svgSrc={target.props.src}
+            favoriteColors={settings.favoriteColors}
+            onAddFavoriteColor={(c) => {
+              if (!settings.favoriteColors.includes(c)) {
+                updateSettings({ ...settings, favoriteColors: [...settings.favoriteColors, c] });
+              }
+            }}
+            onRemoveFavoriteColor={(c) => {
+              updateSettings({ ...settings, favoriteColors: settings.favoriteColors.filter((x) => x !== c) });
+            }}
+            onApply={(newSvgDataUrl) => {
+              commitHistory();
+              clearAdjustedCache(target.id);
+              const patch =
+                target.type === 'image'
+                  ? { props: { ...target.props, src: newSvgDataUrl } }
+                  : { props: { ...target.props, src: newSvgDataUrl } };
+              updateLayer(target.id, patch, true);
+              setVectorEditLayerId(null);
+              notify(tr('벡터 편집 내용을 적용했습니다.', 'Applied vector edits.'));
+            }}
+            onClose={() => setVectorEditLayerId(null)}
+          />
+        );
+      })()}
       {fontModalOpen && selectedLayer?.type === 'text' && (
         <FontPickerModal
           embeddedCategories={embeddedFonts}

@@ -48,6 +48,8 @@ interface LayersPanelProps {
   onDeleteBackground?: () => void;
   onGroupSelected?: () => void;
   onUngroupSelected?: () => void;
+  onSetClippingMask?: () => void;
+  onReleaseClippingMask?: () => void;
 }
 
 const BLEND_MODES: { value: BlendMode; labelKo: string; labelEn: string }[] = [
@@ -80,6 +82,8 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   onDeleteBackground,
   onGroupSelected,
   onUngroupSelected,
+  onSetClippingMask,
+  onReleaseClippingMask,
 }) => {
   const { tr } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -396,9 +400,24 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
                           opacity: layer.visible ? 1 : 0.45,
+                          paddingLeft: layer.clipMaskId ? 8 : 0,
                         }}
                       >
-                        {layer.name}
+                        {layer.clipMaskId ? '↳ ' : ''}{layer.name}
+                        {layer.isClipMaskBase && (
+                          <span
+                            style={{
+                              marginLeft: 5,
+                              fontSize: 10.5,
+                              padding: '0 4px',
+                              borderRadius: 3,
+                              background: 'var(--accent-soft)',
+                              color: 'var(--accent-text)',
+                            }}
+                          >
+                            {tr('마스크', 'Mask')}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -540,6 +559,10 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
         const canUngroup =
           Boolean(onUngroupSelected) &&
           layers.some((l) => selectedIds.includes(l.id) && Boolean(l.groupId));
+        const canSetClipMask = selectedIds.length >= 2 && Boolean(onSetClippingMask);
+        const canReleaseClipMask =
+          Boolean(onReleaseClippingMask) &&
+          layers.some((l) => selectedIds.includes(l.id) && (Boolean(l.clipMaskId) || Boolean(l.isClipMaskBase)));
         return (
           <div
             ref={ctxMenuRef}
@@ -547,7 +570,7 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
             style={{ left: ctxMenu.x, top: ctxMenu.y }}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            {(canGroup || canUngroup) && (
+            {(canGroup || canUngroup || canSetClipMask || canReleaseClipMask) && (
               <>
                 {canGroup && (
                   <button
@@ -571,6 +594,30 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
                     }}
                   >
                     <Ungroup size={13} /> {tr('그룹 해제', 'Ungroup')}
+                  </button>
+                )}
+                {canSetClipMask && (
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onSetClippingMask?.();
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <ImageIcon size={13} /> {tr('클리핑 마스크 설정', 'Set Clipping Mask')}
+                  </button>
+                )}
+                {canReleaseClipMask && (
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onReleaseClippingMask?.();
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <ImageIcon size={13} /> {tr('클리핑 마스크 해제', 'Release Clipping Mask')}
                   </button>
                 )}
                 <div className="context-menu-divider" />

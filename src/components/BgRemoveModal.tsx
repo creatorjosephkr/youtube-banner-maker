@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eraser, Hand, Loader2, Paintbrush, Pipette, Redo2, RefreshCw, RotateCcw, Scissors, Sparkles, Undo2, Wand2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Eraser, Hand, Loader2, MousePointer2, Paintbrush, Pipette, Redo2, RefreshCw, RotateCcw, Scissors, Sparkles, Undo2, Wand2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   checkBgRemoveBackend,
   downloadRmbgModel,
@@ -23,6 +23,447 @@ interface BrushStroke {
   isErase: boolean;
   radiusNormalized: number;
   points: number[][];
+}
+
+interface InlineSliderRowProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  decimals?: number;
+  allowOverflowMax?: boolean;
+  onChange: (next: number) => void;
+}
+
+const InlineSliderRow: React.FC<InlineSliderRowProps> = ({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  unit,
+  decimals = 0,
+  allowOverflowMax = false,
+  onChange,
+}) => {
+  const formatVal = (v: number) => (decimals > 0 ? v.toFixed(decimals) : String(Math.round(v)));
+  const [draft, setDraft] = useState(formatVal(value));
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraft(formatVal(value));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, decimals]);
+
+  const commit = (raw: string) => {
+    const parsed = decimals > 0 ? parseFloat(raw) : parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) {
+      setDraft(formatVal(value));
+      return;
+    }
+    let next = parsed < min ? min : parsed;
+    if (!allowOverflowMax && next > max) next = max;
+    onChange(next);
+    setDraft(formatVal(next));
+  };
+
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: '94px 1fr 64px',
+        alignItems: 'center',
+        gap: 8,
+      }}
+    >
+      <span
+        style={{
+          fontSize: 12,
+          color: 'var(--text-secondary)',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+        title={label}
+      >
+        {label}
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={Math.min(max, Math.max(min, value))}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          onChange(v);
+          setDraft(formatVal(v));
+        }}
+        style={{ width: '100%', minWidth: 0, margin: 0 }}
+      />
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 2 }}>
+        <input
+          type="number"
+          min={min}
+          max={allowOverflowMax ? undefined : max}
+          step={step}
+          value={draft}
+          onFocus={() => {
+            focusedRef.current = true;
+          }}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setDraft(raw);
+            const parsed = decimals > 0 ? parseFloat(raw) : parseInt(raw, 10);
+            if (Number.isFinite(parsed) && parsed >= min && (allowOverflowMax || parsed <= max)) {
+              onChange(parsed);
+            }
+          }}
+          onBlur={() => {
+            focusedRef.current = false;
+            commit(draft);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              commit(draft);
+              e.currentTarget.blur();
+            }
+          }}
+          className="input"
+          style={{ width: unit ? 46 : 62, height: 22, padding: '0 4px', fontSize: 12, textAlign: 'right' }}
+        />
+        {unit && <span style={{ fontSize: 11, color: 'var(--text-muted)', minWidth: 14 }}>{unit}</span>}
+      </div>
+    </div>
+  );
+};
+
+interface ManualEraseStroke {
+  diameterPx: number;
+  sharpness: number; // 0 (softest) .. 100 (hardest)
+  points: number[][];
+}
+
+function stampManualEraseStroke(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  stroke: ManualEraseStroke
+) {
+  if (stroke.points.length === 0) return;
+  const d = Math.max(1, stroke.diameterPx);
+  const r = d / 2;
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (stroke.sharpness >= 99 || r <= 1) {
+    ctx.fillStyle = 'rgba(0,0,0,1)';
+    ctx.strokeStyle = 'rgba(0,0,0,1)';
+    ctx.lineWidth = d;
+    if (stroke.points.length === 1) {
+      const x = stroke.points[0][0] * w;
+      const y = stroke.points[0][1] * h;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      stroke.points.forEach((p, idx) => {
+        const x = p[0] * w;
+        const y = p[1] * h;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  const innerR = r * Math.max(0, Math.min(0.98, stroke.sharpness / 100));
+  const step = Math.max(0.75, Math.min(r * 0.22, 6));
+  const stampAt = (x: number, y: number) => {
+    const grad = ctx.createRadialGradient(x, y, innerR, x, y, r);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  if (stroke.points.length === 1) {
+    stampAt(stroke.points[0][0] * w, stroke.points[0][1] * h);
+  } else {
+    for (let i = 1; i < stroke.points.length; i++) {
+      const p0 = stroke.points[i - 1];
+      const p1 = stroke.points[i];
+      const x0 = p0[0] * w;
+      const y0 = p0[1] * h;
+      const x1 = p1[0] * w;
+      const y1 = p1[1] * h;
+      const dist = Math.hypot(x1 - x0, y1 - y0);
+      const count = Math.max(1, Math.ceil(dist / step));
+      for (let s = 0; s <= count; s++) {
+        const t = s / count;
+        stampAt(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function compositeManualEraseOnCtx(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  manualStrokes: ManualEraseStroke[]
+) {
+  for (const s of manualStrokes) {
+    stampManualEraseStroke(ctx, w, h, s);
+  }
+}
+
+function blurBinaryMaskToAlpha(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  featherPx: number
+): Uint8Array {
+  const len = w * h;
+  const out = new Uint8Array(len);
+  if (featherPx <= 0) {
+    for (let i = 0; i < len; i++) out[i] = mask[i] ? 255 : 0;
+    return out;
+  }
+  const r = Math.max(1, Math.min(20, Math.round(featherPx)));
+  const src = new Float32Array(len);
+  const tmp = new Float32Array(len);
+  for (let i = 0; i < len; i++) src[i] = mask[i] ? 255 : 0;
+
+  const boxBlurPass = (input: Float32Array, output: Float32Array) => {
+    const horiz = new Float32Array(len);
+    const windowSize = r * 2 + 1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let sum = 0;
+      for (let x = -r; x <= r; x++) {
+        sum += input[row + Math.min(w - 1, Math.max(0, x))];
+      }
+      for (let x = 0; x < w; x++) {
+        horiz[row + x] = sum / windowSize;
+        const addIdx = Math.min(w - 1, x + r + 1);
+        const remIdx = Math.max(0, x - r);
+        sum += input[row + addIdx] - input[row + remIdx];
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let y = -r; y <= r; y++) {
+        sum += horiz[Math.min(h - 1, Math.max(0, y)) * w + x];
+      }
+      for (let y = 0; y < h; y++) {
+        output[y * w + x] = sum / windowSize;
+        const addIdx = Math.min(h - 1, y + r + 1);
+        const remIdx = Math.max(0, y - r);
+        sum += horiz[addIdx * w + x] - horiz[remIdx * w + x];
+      }
+    }
+  };
+
+  boxBlurPass(src, tmp);
+  boxBlurPass(tmp, src);
+  for (let i = 0; i < len; i++) {
+    out[i] = Math.round(Math.min(255, Math.max(0, mask[i] ? Math.max(src[i], 255 - (255 - src[i]) * 0.65) : src[i])));
+  }
+  return out;
+}
+
+function applyAlphaMaskEraseOnCtx(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  erasedAlpha: Uint8Array | null
+) {
+  if (!erasedAlpha || erasedAlpha.length !== w * h) return;
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  let changed = false;
+  for (let i = 0; i < erasedAlpha.length; i++) {
+    const ea = erasedAlpha[i];
+    if (ea > 0) {
+      const aIdx = i * 4 + 3;
+      const curA = d[aIdx];
+      if (curA > 0) {
+        d[aIdx] = Math.round(curA * (1 - ea / 255));
+        changed = true;
+      }
+    }
+  }
+  if (changed) ctx.putImageData(imgData, 0, 0);
+}
+
+function morphBinaryMask(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  deltaPx: number
+): Uint8Array {
+  const r = Math.min(30, Math.abs(Math.round(deltaPx)));
+  if (r === 0) return mask;
+  const isDilate = deltaPx > 0;
+  const len = w * h;
+  const horiz = new Uint8Array(len);
+  const out = new Uint8Array(len);
+
+  // Horizontal pass (O(w*h) sliding window)
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let count = 0;
+    for (let x = -r; x <= r; x++) {
+      const clampedX = x < 0 ? 0 : x >= w ? w - 1 : x;
+      if (isDilate) count += mask[row + clampedX];
+      else count += mask[row + clampedX] === 0 ? 1 : 0;
+    }
+    for (let x = 0; x < w; x++) {
+      horiz[row + x] = isDilate ? (count > 0 ? 1 : 0) : (count === 0 ? 1 : 0);
+      const addX = Math.min(w - 1, x + r + 1);
+      const remX = Math.max(0, x - r);
+      if (isDilate) {
+        count += mask[row + addX] - mask[row + remX];
+      } else {
+        count += (mask[row + addX] === 0 ? 1 : 0) - (mask[row + remX] === 0 ? 1 : 0);
+      }
+    }
+  }
+
+  // Vertical pass (O(w*h) sliding window)
+  for (let x = 0; x < w; x++) {
+    let count = 0;
+    for (let y = -r; y <= r; y++) {
+      const clampedY = y < 0 ? 0 : y >= h ? h - 1 : y;
+      if (isDilate) count += horiz[clampedY * w + x];
+      else count += horiz[clampedY * w + x] === 0 ? 1 : 0;
+    }
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = isDilate ? (count > 0 ? 1 : 0) : (count === 0 ? 1 : 0);
+      const addY = Math.min(h - 1, y + r + 1);
+      const remY = Math.max(0, y - r);
+      if (isDilate) {
+        count += horiz[addY * w + x] - horiz[remY * w + x];
+      } else {
+        count += (horiz[addY * w + x] === 0 ? 1 : 0) - (horiz[remY * w + x] === 0 ? 1 : 0);
+      }
+    }
+  }
+  return out;
+}
+
+function buildMaskContours(mask: Uint8Array, w: number, h: number): [number, number][][] {
+  const stride = w + 1;
+  const adj = new Map<number, number[]>();
+  const addEdge = (x0: number, y0: number, x1: number, y1: number) => {
+    const k0 = y0 * stride + x0;
+    const k1 = y1 * stride + x1;
+    let list = adj.get(k0);
+    if (!list) {
+      list = [];
+      adj.set(k0, list);
+    }
+    list.push(k1);
+  };
+
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const idx = row + x;
+      if (mask[idx] !== 1) continue;
+      if (y === 0 || mask[idx - w] !== 1) addEdge(x, y, x + 1, y);
+      if (x === w - 1 || mask[idx + 1] !== 1) addEdge(x + 1, y, x + 1, y + 1);
+      if (y === h - 1 || mask[idx + w] !== 1) addEdge(x + 1, y + 1, x, y + 1);
+      if (x === 0 || mask[idx - 1] !== 1) addEdge(x, y + 1, x, y);
+    }
+  }
+
+  const paths: [number, number][][] = [];
+  for (const [startKey, startList] of adj.entries()) {
+    while (startList.length > 0) {
+      const path: [number, number][] = [];
+      let cur = startKey;
+      let next = startList.pop()!;
+      const sx = cur % stride;
+      const sy = (cur - sx) / stride;
+      path.push([sx / w, sy / h]);
+      let prevDx = (next % stride) - sx;
+      let prevDy = ((next - (next % stride)) / stride) - sy;
+      cur = next;
+
+      let safety = 0;
+      const maxSteps = w * h * 4;
+      while (cur !== startKey && safety++ < maxSteps) {
+        const list = adj.get(cur);
+        if (!list || list.length === 0) break;
+        next = list.pop()!;
+        const cx = cur % stride;
+        const cy = (cur - cx) / stride;
+        const nx = next % stride;
+        const ny = (next - nx) / stride;
+        const dx = nx - cx;
+        const dy = ny - cy;
+        if (dx !== prevDx || dy !== prevDy) {
+          path.push([cx / w, cy / h]);
+          prevDx = dx;
+          prevDy = dy;
+        }
+        cur = next;
+      }
+
+      if (path.length >= 2) {
+        paths.push(path);
+      }
+    }
+  }
+  return paths;
+}
+
+function applyManualEraseToDataUrl(
+  dataUrl: string,
+  manualStrokes: ManualEraseStroke[],
+  quickErasedAlpha?: Uint8Array | null
+): Promise<string> {
+  const hasQuick = Boolean(quickErasedAlpha && quickErasedAlpha.some((v) => v > 0));
+  if (manualStrokes.length === 0 && !hasQuick) return Promise.resolve(dataUrl);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth || img.width;
+      c.height = img.naturalHeight || img.height;
+      const ctx = c.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0);
+      if (manualStrokes.length > 0) {
+        compositeManualEraseOnCtx(ctx, c.width, c.height, manualStrokes);
+      }
+      if (hasQuick && quickErasedAlpha) {
+        applyAlphaMaskEraseOnCtx(ctx, c.width, c.height, quickErasedAlpha);
+      }
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 }
 
 export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg, onApply, onClose, onOpenSettings }) => {
@@ -54,37 +495,82 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
   const [edgeShift, setEdgeShift] = useState(0);
   const [feather, setFeather] = useState(0);
   const [trim, setTrim] = useState(true);
-  const [tool, setTool] = useState<'select' | 'pan' | 'eyedropper' | 'quickSelect' | 'erase' | 'restore'>('select');
+  const [tool, setTool] = useState<'select' | 'pan' | 'eyedropper' | 'quickSelect' | 'erase' | 'restore' | 'manualEraser'>('select');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  zoomRef.current = zoom;
+  panRef.current = pan;
   const [spaceHeld, setSpaceHeld] = useState(false);
   const panningRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
-  const [brushSize, setBrushSize] = useState(0.03);
+  const [brushSizePx, setBrushSizePx] = useState(16);
+  const [brushSizeInput, setBrushSizeInput] = useState('16');
+  const [eraserSizePx, setEraserSizePx] = useState(16);
+  const [eraserSizeInput, setEraserSizeInput] = useState('16');
+  const [eraserSharpness, setEraserSharpness] = useState(80);
+  const [eraserQuickTab, setEraserQuickTab] = useState<'eraser' | 'quickSelect'>('eraser');
   const [brushCursor, setBrushCursor] = useState<{ x: number; y: number; diameter: number } | null>(null);
   const lastBrushRectWidthRef = useRef<number>(640);
   const [strokes, setStrokes] = useState<BrushStroke[]>([]);
+  const [manualEraseStrokes, setManualEraseStrokes] = useState<ManualEraseStroke[]>([]);
+  const activeManualStrokeRef = useRef<ManualEraseStroke | null>(null);
+  const lastStrokeEndRef = useRef<{ tool: 'erase' | 'restore' | 'manualEraser'; point: [number, number] } | null>(null);
+  const shiftDragOriginRef = useRef<[number, number] | null>(null);
+
+  const commitSizeInput = (
+    raw: string,
+    setVal: React.Dispatch<React.SetStateAction<number>>,
+    setInput: React.Dispatch<React.SetStateAction<string>>,
+    fallback: number
+  ) => {
+    const parsed = parseInt(raw, 10);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      setInput(String(fallback));
+      return;
+    }
+    setVal(parsed);
+    setInput(String(parsed));
+  };
+
+  const getCursorDiameterPx = (sizePx: number, displayWidth: number) => {
+    const imgW = srcPixelsRef.current?.w || displayWidth || 640;
+    return Math.max(4, sizePx * (displayWidth / imgW));
+  };
 
   // Chroma/color removal controls (available on all platforms alongside Apple Vision / ONNX)
   const [removeMethod, setRemoveMethod] = useState<'ai' | 'color'>('ai');
   const [chromaColor, setChromaColor] = useState('#FFFFFF');
   const [chromaTolerance, setChromaTolerance] = useState(28);
   const [quickSelTolerance, setQuickSelTolerance] = useState(32);
+  const [quickSelExpand, setQuickSelExpand] = useState(0);
+  const [quickSelFeather, setQuickSelFeather] = useState(2);
   const [quickSelCount, setQuickSelCount] = useState(0);
   const [previewUrl, setPreviewUrl] = useState<string>(imageSrc);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const imgWrapRef = useRef<HTMLDivElement>(null);
+  const antsCanvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const previewSeqRef = useRef(0);
   const srcPixelsRef = useRef<{ w: number; h: number; data: Uint8ClampedArray } | null>(null);
   const quickMaskRef = useRef<Uint8Array | null>(null);
   const erasedMaskRef = useRef<Uint8Array | null>(null);
+  const quickErasedAlphaRef = useRef<Uint8Array | null>(null);
+  const quickContourPathsRef = useRef<[number, number][][]>([]);
+  const quickOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const quickSeedsRef = useRef<{ nx: number; ny: number }[]>([]);
+  const marchOffsetRef = useRef(0);
   interface ModalSnap {
     analysis: VisionAnalyzeResult | null;
     selectedIds: number[];
     liveMaskReady: boolean;
     previewUrl: string;
     strokes: BrushStroke[];
+    manualEraseStrokes: ManualEraseStroke[];
     erased: Uint8Array | null;
+    quickErasedAlpha: Uint8Array | null;
     removeMethod: 'ai' | 'color';
     chromaActive: boolean;
     chromaColor: string;
@@ -106,6 +592,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
     liveMaskReady,
     previewUrl,
     strokes,
+    manualEraseStrokes,
     removeMethod,
     chromaActive,
     chromaColor,
@@ -120,6 +607,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
     liveMaskReady,
     previewUrl,
     strokes,
+    manualEraseStrokes,
     removeMethod,
     chromaActive,
     chromaColor,
@@ -135,7 +623,12 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
     liveMaskReady: modalStateRef.current.liveMaskReady,
     previewUrl: modalStateRef.current.previewUrl,
     strokes: modalStateRef.current.strokes.map((s) => ({ ...s, points: s.points.map((p) => [...p]) })),
+    manualEraseStrokes: modalStateRef.current.manualEraseStrokes.map((s) => ({
+      ...s,
+      points: s.points.map((p) => [...p]),
+    })),
     erased: erasedMaskRef.current ? new Uint8Array(erasedMaskRef.current) : null,
+    quickErasedAlpha: quickErasedAlphaRef.current ? new Uint8Array(quickErasedAlphaRef.current) : null,
     removeMethod: modalStateRef.current.removeMethod,
     chromaActive: modalStateRef.current.chromaActive,
     chromaColor: modalStateRef.current.chromaColor,
@@ -159,10 +652,17 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
     setLiveMaskReady(snap.liveMaskReady);
     setPreviewUrl(snap.previewUrl);
     setStrokes(snap.strokes);
+    setManualEraseStrokes(snap.manualEraseStrokes);
+    lastStrokeEndRef.current = null;
     if (snap.erased) {
       erasedMaskRef.current = new Uint8Array(snap.erased);
     } else if (erasedMaskRef.current) {
       erasedMaskRef.current.fill(0);
+    }
+    if (snap.quickErasedAlpha) {
+      quickErasedAlphaRef.current = new Uint8Array(snap.quickErasedAlpha);
+    } else if (quickErasedAlphaRef.current) {
+      quickErasedAlphaRef.current.fill(0);
     }
     setRemoveMethod(snap.removeMethod);
     setChromaActive(snap.chromaActive);
@@ -189,7 +689,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
     applyModalSnap(next);
   };
 
-  const hasBgRemoved = Boolean(analysis || liveMaskReady || chromaActive || strokes.length > 0);
+  const hasBgRemoved = Boolean(analysis || liveMaskReady || chromaActive || strokes.length > 0 || manualEraseStrokes.length > 0);
 
   const handleResetBgRemove = () => {
     if (!hasBgRemoved || loading) return;
@@ -201,8 +701,15 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
     setLiveMaskReady(false);
     setChromaActive(false);
     setStrokes([]);
+    setManualEraseStrokes([]);
+    lastStrokeEndRef.current = null;
     if (erasedMaskRef.current) erasedMaskRef.current.fill(0);
     if (quickMaskRef.current) quickMaskRef.current.fill(0);
+    if (quickErasedAlphaRef.current) quickErasedAlphaRef.current.fill(0);
+    quickContourPathsRef.current = [];
+    quickOverlayCanvasRef.current = null;
+    quickSeedsRef.current = [];
+    setQuickSelExpand(0);
     setQuickSelCount(0);
     setThreshold(0.5);
     setEdgeShift(0);
@@ -428,6 +935,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
       srcPixelsRef.current = { w, h, data: id.data };
       quickMaskRef.current = new Uint8Array(w * h);
       erasedMaskRef.current = new Uint8Array(w * h);
+      quickErasedAlphaRef.current = new Uint8Array(w * h);
       setQuickSelCount(0);
     };
     img.src = imageSrc;
@@ -474,7 +982,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
         ctx.globalCompositeOperation = 'destination-out';
         for (const s of curStrokes) {
           if (!s.isErase) continue;
-          ctx.lineWidth = Math.max(2, s.radiusNormalized * c.width * 2);
+          ctx.lineWidth = Math.max(1, s.radiusNormalized * c.width * 2);
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.beginPath();
@@ -485,6 +993,13 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
           ctx.stroke();
         }
         ctx.globalCompositeOperation = 'source-over';
+      }
+      const curManual = modalStateRef.current.manualEraseStrokes;
+      if (curManual.length > 0) {
+        compositeManualEraseOnCtx(ctx, c.width, c.height, curManual);
+      }
+      if (quickErasedAlphaRef.current) {
+        applyAlphaMaskEraseOnCtx(ctx, c.width, c.height, quickErasedAlphaRef.current);
       }
       setPreviewUrl(c.toDataURL('image/png'));
     };
@@ -510,8 +1025,13 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
           backend: aiEngine,
           onnxQuality,
         });
+        const finalUrl = await applyManualEraseToDataUrl(
+          res.imageDataUrl,
+          modalStateRef.current.manualEraseStrokes,
+          quickErasedAlphaRef.current
+        );
         if (seq === previewSeqRef.current) {
-          setPreviewUrl(res.imageDataUrl);
+          setPreviewUrl(finalUrl);
           setLiveMaskReady(true);
           setError(null);
         }
@@ -574,124 +1094,315 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
     if (!ctx) return;
     ctx.clearRect(0, 0, c.width, c.height);
 
-    // Draw Quick Selection highlight overlay
-    const qm = quickMaskRef.current;
-    const sp = srcPixelsRef.current;
-    if (qm && sp && quickSelCount > 0) {
-      const off = document.createElement('canvas');
-      off.width = sp.w;
-      off.height = sp.h;
-      const octx = off.getContext('2d');
-      if (octx) {
-        const out = octx.createImageData(sp.w, sp.h);
-        const od = out.data;
-        for (let i = 0; i < qm.length; i++) {
-          if (qm[i] === 1) {
-            const p = i * 4;
-            od[p] = 56;
-            od[p + 1] = 189;
-            od[p + 2] = 248;
-            od[p + 3] = 125;
-          }
-        }
-        octx.putImageData(out, 0, 0);
-        ctx.drawImage(off, 0, 0, c.width, c.height);
-      }
+    // Draw Quick Selection highlight tint overlay (crisp 1px marching ants + feather halo are drawn on antsCanvasRef)
+    if (quickSelCount > 0 && quickOverlayCanvasRef.current) {
+      ctx.drawImage(quickOverlayCanvasRef.current, 0, 0, c.width, c.height);
     }
 
-    // Draw manual brush strokes ONLY while actively dragging (once released, the real transparent cutout shows!)
+    // Draw manual brush/eraser strokes ONLY while actively dragging (once released, the real transparent cutout shows!)
     if (drawingRef.current) {
-      const s = strokes[strokes.length - 1];
-      if (s) {
-        ctx.strokeStyle = s.isErase ? 'rgba(239, 68, 68, 0.55)' : 'rgba(34, 197, 94, 0.55)';
-        ctx.lineWidth = Math.max(2, s.radiusNormalized * c.width * 2);
+      if (activeManualStrokeRef.current) {
+        const ms = activeManualStrokeRef.current;
+        const imgW = srcPixelsRef.current?.w || c.width || 640;
+        const dispDiameter = Math.max(1, ms.diameterPx * (c.width / imgW));
+        ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.55)';
+        ctx.lineWidth = dispDiameter;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.beginPath();
-        s.points.forEach((p, idx) => {
-          if (idx === 0) ctx.moveTo(p[0] * c.width, p[1] * c.height);
-          else ctx.lineTo(p[0] * c.width, p[1] * c.height);
-        });
-        ctx.stroke();
+        if (ms.points.length === 1) {
+          ctx.beginPath();
+          ctx.arc(ms.points[0][0] * c.width, ms.points[0][1] * c.height, Math.max(0.5, dispDiameter / 2), 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ms.points.forEach((p, idx) => {
+            if (idx === 0) ctx.moveTo(p[0] * c.width, p[1] * c.height);
+            else ctx.lineTo(p[0] * c.width, p[1] * c.height);
+          });
+          ctx.stroke();
+        }
+      } else {
+        const s = strokes[strokes.length - 1];
+        if (s) {
+          ctx.strokeStyle = s.isErase ? 'rgba(239, 68, 68, 0.55)' : 'rgba(34, 197, 94, 0.55)';
+          ctx.fillStyle = s.isErase ? 'rgba(239, 68, 68, 0.55)' : 'rgba(34, 197, 94, 0.55)';
+          ctx.lineWidth = Math.max(1, s.radiusNormalized * c.width * 2);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          if (s.points.length === 1) {
+            ctx.beginPath();
+            ctx.arc(s.points[0][0] * c.width, s.points[0][1] * c.height, Math.max(0.5, s.radiusNormalized * c.width), 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.beginPath();
+            s.points.forEach((p, idx) => {
+              if (idx === 0) ctx.moveTo(p[0] * c.width, p[1] * c.height);
+              else ctx.lineTo(p[0] * c.width, p[1] * c.height);
+            });
+            ctx.stroke();
+          }
+        }
       }
     }
+  };
+
+  const renderAntsCanvas = () => {
+    const ac = antsCanvasRef.current;
+    const vp = viewportRef.current;
+    const wrap = imgWrapRef.current;
+    if (!ac || !vp) return;
+    const vpRect = vp.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const targetW = Math.max(1, Math.round(vpRect.width * dpr));
+    const targetH = Math.max(1, Math.round(vpRect.height * dpr));
+    if (ac.width !== targetW || ac.height !== targetH) {
+      ac.width = targetW;
+      ac.height = targetH;
+    }
+    const ctx = ac.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, ac.width, ac.height);
+
+    const contours = quickContourPathsRef.current;
+    if (!wrap || quickSelCount <= 0 || contours.length === 0) return;
+    const imgRect = wrap.getBoundingClientRect();
+    const ox = imgRect.left - vpRect.left;
+    const oy = imgRect.top - vpRect.top;
+    const iw = imgRect.width;
+    const ih = imgRect.height;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const buildPath = () => {
+      ctx.beginPath();
+      for (const poly of contours) {
+        for (let i = 0; i < poly.length; i++) {
+          const sx = ox + poly[i][0] * iw;
+          const sy = oy + poly[i][1] * ih;
+          const x = Math.round(sx * dpr) / dpr;
+          const y = Math.round(sy * dpr) / dpr;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+      }
+    };
+
+    // Draw soft feather border halo around selection boundary when feather > 0
+    if (quickSelFeather > 0) {
+      const natW = srcPixelsRef.current?.w || iw || 1;
+      const featherScreenPx = Math.max(1.5, quickSelFeather * 2 * (iw / natW));
+      ctx.save();
+      buildPath();
+      ctx.setLineDash([]);
+      ctx.lineWidth = featherScreenPx;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Crisp 1-physical-pixel marching ants regardless of zoom level or DPR
+    ctx.save();
+    buildPath();
+    ctx.lineWidth = 1 / dpr;
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.stroke();
+
+    const dashLen = 4;
+    ctx.setLineDash([dashLen, dashLen]);
+    ctx.lineDashOffset = -(marchOffsetRef.current % (dashLen * 2));
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.96)';
+    ctx.stroke();
+    ctx.restore();
   };
 
   useEffect(() => {
     renderOverlayCanvas();
-  }, [strokes, quickSelCount]);
+    renderAntsCanvas();
+  }, [strokes, manualEraseStrokes, quickSelCount, quickSelFeather, zoom, pan]);
+
+  // Animate Photoshop-style marching ants while quick selection is active
+  useEffect(() => {
+    if (quickSelCount <= 0) {
+      renderAntsCanvas();
+      return;
+    }
+    let rafId = 0;
+    let lastTs = performance.now();
+    const tick = (ts: number) => {
+      const dt = Math.min(100, ts - lastTs);
+      lastTs = ts;
+      marchOffsetRef.current = (marchOffsetRef.current + dt * 0.025) % 8;
+      renderAntsCanvas();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickSelCount, quickSelFeather]);
+
+  const rebuildQuickOverlayCache = () => {
+    const qm = quickMaskRef.current;
+    const sp = srcPixelsRef.current;
+    if (!qm || !sp) {
+      quickContourPathsRef.current = [];
+      quickOverlayCanvasRef.current = null;
+      return;
+    }
+    const off = document.createElement('canvas');
+    off.width = sp.w;
+    off.height = sp.h;
+    const octx = off.getContext('2d');
+    if (octx) {
+      const out = octx.createImageData(sp.w, sp.h);
+      const od = out.data;
+      for (let i = 0; i < qm.length; i++) {
+        if (qm[i] === 1) {
+          const p = i * 4;
+          od[p] = 56;
+          od[p + 1] = 189;
+          od[p + 2] = 248;
+          od[p + 3] = 55;
+        }
+      }
+      octx.putImageData(out, 0, 0);
+      quickOverlayCanvasRef.current = off;
+    }
+    quickContourPathsRef.current = buildMaskContours(qm, sp.w, sp.h);
+  };
 
   const deleteQuickSelection = () => {
     const qm = quickMaskRef.current;
-    const em = erasedMaskRef.current;
-    if (!qm || !em || quickSelCount === 0) return;
+    const sp = srcPixelsRef.current;
+    if (!qm || !sp || quickSelCount === 0) return;
     pushModalHistory();
-    for (let i = 0; i < qm.length; i++) {
-      if (qm[i] === 1) {
-        em[i] = 1;
-        qm[i] = 0;
-      }
+    const feathered = blurBinaryMaskToAlpha(qm, sp.w, sp.h, quickSelFeather);
+    if (!quickErasedAlphaRef.current || quickErasedAlphaRef.current.length !== sp.w * sp.h) {
+      quickErasedAlphaRef.current = new Uint8Array(sp.w * sp.h);
     }
+    const qea = quickErasedAlphaRef.current;
+    for (let i = 0; i < qm.length; i++) {
+      if (feathered[i] > qea[i]) qea[i] = feathered[i];
+      qm[i] = 0;
+    }
+    quickContourPathsRef.current = [];
+    quickOverlayCanvasRef.current = null;
+    quickSeedsRef.current = [];
+    setQuickSelExpand(0);
     setQuickSelCount(0);
-    applyChromaRemoval();
+    if (removeMethod === 'color' && chromaActive) {
+      applyChromaRemoval();
+    } else {
+      const targetSrc = isVision && removeMethod === 'ai' ? (liveMaskReady ? previewUrl : imageSrc) : previewUrl;
+      applyManualEraseToDataUrl(targetSrc, [], feathered).then((nextUrl) => {
+        setPreviewUrl(nextUrl);
+        setLiveMaskReady(true);
+      });
+    }
   };
 
   const clearQuickSelection = () => {
     if (quickMaskRef.current) quickMaskRef.current.fill(0);
+    quickContourPathsRef.current = [];
+    quickOverlayCanvasRef.current = null;
+    quickSeedsRef.current = [];
+    setQuickSelExpand(0);
     setQuickSelCount(0);
   };
 
-  const runQuickSelectAt = (nx: number, ny: number, additive: boolean) => {
+  const recomputeQuickSelectFromSeeds = (tolerance: number, expandPx = 0) => {
     const sp = srcPixelsRef.current;
-    if (!sp) return;
+    const seeds = quickSeedsRef.current;
+    if (!sp || seeds.length === 0) return;
     const { w, h, data } = sp;
-    const sx = Math.min(w - 1, Math.max(0, Math.floor(nx * w)));
-    const sy = Math.min(h - 1, Math.max(0, Math.floor(ny * h)));
-    const seedIdx = (sy * w + sx) * 4;
-    const sr = data[seedIdx];
-    const sg = data[seedIdx + 1];
-    const sb = data[seedIdx + 2];
-    const maxDist = quickSelTolerance * 2.2;
+    const maxDist = tolerance * 2.2;
 
     if (!quickMaskRef.current || quickMaskRef.current.length !== w * h) {
       quickMaskRef.current = new Uint8Array(w * h);
     }
     const qm = quickMaskRef.current;
-    if (!additive) qm.fill(0);
+    qm.fill(0);
 
     const visited = new Uint8Array(w * h);
     const queue = new Int32Array(w * h);
-    let head = 0;
-    let tail = 0;
-    const start = sy * w + sx;
-    queue[tail++] = start;
-    visited[start] = 1;
 
-    while (head < tail) {
-      const idx = queue[head++];
-      qm[idx] = 1;
-      const x = idx % w;
-      const y = (idx - x) / w;
-      const neighbors = [
-        x > 0 ? idx - 1 : -1,
-        x < w - 1 ? idx + 1 : -1,
-        y > 0 ? idx - w : -1,
-        y < h - 1 ? idx + w : -1,
-      ];
-      for (const n of neighbors) {
-        if (n < 0 || visited[n]) continue;
-        const p = n * 4;
-        const d = Math.hypot(data[p] - sr, data[p + 1] - sg, data[p + 2] - sb);
-        if (d <= maxDist) {
-          visited[n] = 1;
-          queue[tail++] = n;
+    for (const seed of seeds) {
+      const sx = Math.min(w - 1, Math.max(0, Math.floor(seed.nx * w)));
+      const sy = Math.min(h - 1, Math.max(0, Math.floor(seed.ny * h)));
+      const seedIdx = (sy * w + sx) * 4;
+      const sr = data[seedIdx];
+      const sg = data[seedIdx + 1];
+      const sb = data[seedIdx + 2];
+
+      visited.fill(0);
+      let head = 0;
+      let tail = 0;
+      const start = sy * w + sx;
+      queue[tail++] = start;
+      visited[start] = 1;
+
+      while (head < tail) {
+        const idx = queue[head++];
+        qm[idx] = 1;
+        const x = idx % w;
+        const y = (idx - x) / w;
+        const neighbors = [
+          x > 0 ? idx - 1 : -1,
+          x < w - 1 ? idx + 1 : -1,
+          y > 0 ? idx - w : -1,
+          y < h - 1 ? idx + w : -1,
+        ];
+        for (const n of neighbors) {
+          if (n < 0 || visited[n]) continue;
+          const p = n * 4;
+          const d = Math.hypot(data[p] - sr, data[p + 1] - sg, data[p + 2] - sb);
+          if (d <= maxDist) {
+            visited[n] = 1;
+            queue[tail++] = n;
+          }
         }
       }
     }
+
+    if (expandPx !== 0) {
+      const morphed = morphBinaryMask(qm, w, h, expandPx);
+      qm.set(morphed);
+    }
+
     let count = 0;
     for (let i = 0; i < qm.length; i++) if (qm[i] === 1) count++;
+    if (count > 0) rebuildQuickOverlayCache();
+    else {
+      quickContourPathsRef.current = [];
+      quickOverlayCanvasRef.current = null;
+    }
     setQuickSelCount(count);
+    renderOverlayCanvas();
+    renderAntsCanvas();
   };
+
+  const runQuickSelectAt = (nx: number, ny: number, additive: boolean) => {
+    if (!additive) quickSeedsRef.current = [{ nx, ny }];
+    else quickSeedsRef.current = [...quickSeedsRef.current, { nx, ny }];
+    recomputeQuickSelectFromSeeds(quickSelTolerance, quickSelExpand);
+  };
+
+  // Real-time update when sensitivity or expand/contract changes while a quick selection is active
+  useEffect(() => {
+    if (quickSeedsRef.current.length === 0) return;
+    const timer = window.setTimeout(() => {
+      recomputeQuickSelectFromSeeds(quickSelTolerance, quickSelExpand);
+    }, 30);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickSelTolerance, quickSelExpand]);
 
   // Capture-phase Undo/Redo scoped strictly to BgRemoveModal so it never leaks to the main canvas
   useEffect(() => {
@@ -717,22 +1428,72 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
         doModalRedo();
         return;
       }
-      if (e.key === '[' || e.key === ']') {
-        if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
+      const isEditable =
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement;
+      if (!isEditable) {
+        if (e.key === '-' || e.key === '_') {
           e.preventDefault();
           e.stopPropagation();
-          const delta = e.key === '[' ? -0.005 : 0.005;
-          setBrushSize((prev) => {
-            const next = Math.min(0.1, Math.max(0.01, Number((prev + delta).toFixed(3))));
-            setBrushCursor((cur) =>
-              cur ? { ...cur, diameter: Math.max(6, next * lastBrushRectWidthRef.current * 2) } : cur
-            );
+          e.stopImmediatePropagation();
+          setZoom((z) => {
+            const next = Math.min(5, Math.max(0.5, Number((z / 1.15).toFixed(2))));
+            zoomRef.current = next;
             return next;
           });
           return;
         }
+        if (e.key === '=' || e.key === '+') {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          setZoom((z) => {
+            const next = Math.min(5, Math.max(0.5, Number((z * 1.15).toFixed(2))));
+            zoomRef.current = next;
+            return next;
+          });
+          return;
+        }
+        if (e.key === '0' || e.key === '1') {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          zoomRef.current = 1;
+          panRef.current = { x: 0, y: 0 };
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+          return;
+        }
       }
-      if (removeMethod === 'color') {
+      if (e.key === '[' || e.key === ']') {
+        if (!isEditable) {
+          e.preventDefault();
+          e.stopPropagation();
+          const delta = e.key === '[' ? -1 : 1;
+          if (tool === 'manualEraser') {
+            setEraserSizePx((prev) => {
+              const next = Math.max(1, prev + delta);
+              setEraserSizeInput(String(next));
+              setBrushCursor((cur) =>
+                cur ? { ...cur, diameter: getCursorDiameterPx(next, lastBrushRectWidthRef.current) } : cur
+              );
+              return next;
+            });
+          } else {
+            setBrushSizePx((prev) => {
+              const next = Math.max(1, prev + delta);
+              setBrushSizeInput(String(next));
+              setBrushCursor((cur) =>
+                cur ? { ...cur, diameter: getCursorDiameterPx(next, lastBrushRectWidthRef.current) } : cur
+              );
+              return next;
+            });
+          }
+          return;
+        }
+      }
+      if (!isEditable) {
         if ((e.key === 'Delete' || e.key === 'Backspace') && quickSelCount > 0) {
           e.preventDefault();
           e.stopPropagation();
@@ -745,7 +1506,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [removeMethod, quickSelCount]);
+  }, [removeMethod, quickSelCount, tool]);
 
   // Hold Space for temporary pan inside BgRemoveModal
   useEffect(() => {
@@ -774,8 +1535,26 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
   const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (!e.altKey) return;
     e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const px = e.clientX - cx;
+    const py = e.clientY - cy;
+    const prevZ = zoomRef.current;
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    setZoom((z) => Math.min(5, Math.max(0.5, Number((z * factor).toFixed(2)))));
+    const nextZ = Math.min(5, Math.max(0.5, Number((prevZ * factor).toFixed(2))));
+    if (nextZ === prevZ) return;
+    const scaleRatio = nextZ / prevZ;
+    const prevPan = panRef.current;
+    const nextPan = {
+      x: px - (px - prevPan.x) * scaleRatio,
+      y: py - (py - prevPan.y) * scaleRatio,
+    };
+    zoomRef.current = nextZ;
+    panRef.current = nextPan;
+    setZoom(nextZ);
+    setPan(nextPan);
   };
 
   const handleViewportMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -838,10 +1617,10 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
 
   const handleBrushStart = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (isPanMode || e.button === 1) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
     if (tool === 'eyedropper' || tool === 'quickSelect') {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width;
-      const ny = (e.clientY - rect.top) / rect.height;
       if (tool === 'eyedropper') {
         const sp = srcPixelsRef.current;
         if (!sp) return;
@@ -857,36 +1636,113 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
       }
       return;
     }
-    if (tool === 'select') return;
+    if (tool !== 'erase' && tool !== 'restore' && tool !== 'manualEraser') return;
     pushModalHistory();
+
+    const prevEnd = lastStrokeEndRef.current;
+    const hasShiftAnchor = e.shiftKey && prevEnd && prevEnd.tool === tool;
+    const initialPoints: number[][] = hasShiftAnchor ? [prevEnd.point, [nx, ny]] : [[nx, ny]];
+    shiftDragOriginRef.current = hasShiftAnchor ? prevEnd.point : [nx, ny];
     drawingRef.current = true;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width;
-    const ny = (e.clientY - rect.top) / rect.height;
-    setStrokes((prev) => [...prev, { isErase: tool === 'erase', radiusNormalized: brushSize, points: [[nx, ny]] }]);
+
+    if (tool === 'manualEraser') {
+      const ms: ManualEraseStroke = {
+        diameterPx: Math.max(1, eraserSizePx),
+        sharpness: eraserSharpness,
+        points: initialPoints,
+      };
+      activeManualStrokeRef.current = ms;
+      setManualEraseStrokes((prev) => [...prev, ms]);
+      renderOverlayCanvas();
+      return;
+    }
+
+    const imgW = srcPixelsRef.current?.w || rect.width || 640;
+    const radiusNormalized = Math.max(0.5, brushSizePx / 2) / imgW;
+    setStrokes((prev) => [...prev, { isErase: tool === 'erase', radiusNormalized, points: initialPoints }]);
   };
 
   const handleBrushMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     lastBrushRectWidthRef.current = rect.width;
-    if (tool === 'erase' || tool === 'restore') {
+    if (tool === 'erase' || tool === 'restore' || tool === 'manualEraser') {
+      const activePx = tool === 'manualEraser' ? eraserSizePx : brushSizePx;
       setBrushCursor({
         x: e.clientX,
         y: e.clientY,
-        diameter: Math.max(6, brushSize * rect.width * 2),
+        diameter: getCursorDiameterPx(activePx, rect.width),
       });
     } else if (brushCursor) {
       setBrushCursor(null);
     }
-    if (!drawingRef.current || tool === 'select' || tool === 'pan' || tool === 'eyedropper' || tool === 'quickSelect') return;
+    if (!drawingRef.current || (tool !== 'erase' && tool !== 'restore' && tool !== 'manualEraser')) return;
     const nx = (e.clientX - rect.left) / rect.width;
     const ny = (e.clientY - rect.top) / rect.height;
+
+    if (tool === 'manualEraser') {
+      const cur = activeManualStrokeRef.current;
+      if (!cur) return;
+      if (e.shiftKey && shiftDragOriginRef.current) {
+        cur.points = [shiftDragOriginRef.current, [nx, ny]];
+      } else {
+        cur.points = [...cur.points, [nx, ny]];
+      }
+      renderOverlayCanvas();
+      return;
+    }
+
     setStrokes((prev) => {
       const next = [...prev];
       const last = next[next.length - 1];
-      if (last) last.points = [...last.points, [nx, ny]];
+      if (last) {
+        if (e.shiftKey && shiftDragOriginRef.current) {
+          last.points = [shiftDragOriginRef.current, [nx, ny]];
+        } else {
+          last.points = [...last.points, [nx, ny]];
+        }
+      }
       return next;
     });
+  };
+
+  const applyManualStrokeToPreview = (stroke: ManualEraseStroke) => {
+    applyManualEraseToDataUrl(previewUrl, [stroke]).then((nextUrl) => {
+      setPreviewUrl(nextUrl);
+      setLiveMaskReady(true);
+    });
+  };
+
+  const finishActiveStroke = () => {
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    shiftDragOriginRef.current = null;
+    if (activeManualStrokeRef.current) {
+      const ms = activeManualStrokeRef.current;
+      activeManualStrokeRef.current = null;
+      const lastPt = ms.points[ms.points.length - 1];
+      if (lastPt) {
+        lastStrokeEndRef.current = { tool: 'manualEraser', point: [lastPt[0], lastPt[1]] };
+      }
+      setManualEraseStrokes((prev) => {
+        const next = [...prev];
+        if (next.length > 0) next[next.length - 1] = { ...ms, points: ms.points.map((p) => [...p]) };
+        return next;
+      });
+      renderOverlayCanvas();
+      applyManualStrokeToPreview(ms);
+      return;
+    }
+    const last = modalStateRef.current.strokes[modalStateRef.current.strokes.length - 1];
+    if (last && last.points.length > 0) {
+      const lastPt = last.points[last.points.length - 1];
+      lastStrokeEndRef.current = { tool: last.isErase ? 'erase' : 'restore', point: [lastPt[0], lastPt[1]] };
+    }
+    renderOverlayCanvas();
+    if (removeMethod === 'color') {
+      applyChromaRemoval();
+    } else if (last) {
+      applyStrokeToPreview(last);
+    }
   };
 
   const applyStrokeToPreview = (stroke: BrushStroke) => {
@@ -1005,7 +1861,12 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
           onnxQuality,
           rembgType,
         });
-        onApply(res.imageDataUrl, mode);
+        const finalUrl = await applyManualEraseToDataUrl(
+          res.imageDataUrl,
+          modalStateRef.current.manualEraseStrokes,
+          quickErasedAlphaRef.current
+        );
+        onApply(finalUrl, mode);
         onClose();
       } catch (e) {
         setError(String(e));
@@ -1015,7 +1876,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
       return;
     }
 
-    // Apply chroma preview + manual brush strokes
+    // Apply chroma preview + manual brush strokes + manual eraser strokes
     const img = new Image();
     img.onload = () => {
       const c = document.createElement('canvas');
@@ -1028,7 +1889,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
         ctx.globalCompositeOperation = 'destination-out';
         for (const s of strokes) {
           if (!s.isErase) continue;
-          ctx.lineWidth = Math.max(2, s.radiusNormalized * c.width * 2);
+          ctx.lineWidth = Math.max(1, s.radiusNormalized * c.width * 2);
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.beginPath();
@@ -1040,6 +1901,12 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
         }
         ctx.globalCompositeOperation = 'source-over';
       }
+      if (modalStateRef.current.manualEraseStrokes.length > 0) {
+        compositeManualEraseOnCtx(ctx, c.width, c.height, modalStateRef.current.manualEraseStrokes);
+      }
+      if (quickErasedAlphaRef.current) {
+        applyAlphaMaskEraseOnCtx(ctx, c.width, c.height, quickErasedAlphaRef.current);
+      }
       onApply(c.toDataURL('image/png'), mode);
       onClose();
     };
@@ -1048,11 +1915,11 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <div className="modal-card" style={{ width: 880, height: 640 }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal-card" style={{ width: 960, maxWidth: '96vw', height: 640 }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Scissors size={16} />
-            <span>{tr('배경 제거 · 개체 인식', 'Remove Background · Subject Cutout')}</span>
+            <span>{tr('이미지 배경 제거', 'Remove Image Background')}</span>
             {backendInfo && (
               <span className={`badge ${isVision ? 'badge-ok' : 'badge-warn'}`}>
                 {isRembgApi
@@ -1098,7 +1965,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
           </div>
         </div>
 
-        <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 270px', gap: 14 }}>
+        <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 330px', gap: 14 }}>
           {/* Preview area */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 400 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -1139,6 +2006,18 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                 </span>
               )}
               <div style={{ display: 'flex', alignItems: 'center', gap: 3, marginLeft: 'auto' }}>
+                <button
+                  type="button"
+                  className={`btn btn-icon btn-sm ${tool === 'select' ? 'btn-active' : ''}`}
+                  style={{ width: 24, height: 24 }}
+                  onClick={() => {
+                    lastStrokeEndRef.current = null;
+                    setTool('select');
+                  }}
+                  title={tr('선택 도구', 'Select Tool')}
+                >
+                  <MousePointer2 size={12} />
+                </button>
                 <button
                   type="button"
                   className={`btn btn-icon btn-sm ${tool === 'pan' ? 'btn-active' : ''}`}
@@ -1182,6 +2061,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
             </div>
 
             <div
+              ref={viewportRef}
               className={
                 previewBgMode === 'transparent' || (previewBgMode === 'canvas' && canvasBg?.mode === 'transparent')
                   ? 'checker-bg'
@@ -1207,6 +2087,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
               }}
             >
             <div
+              ref={imgWrapRef}
               onClick={handleCanvasClick}
               style={{
                 position: 'relative',
@@ -1219,10 +2100,10 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                   ? panningRef.current
                     ? 'grabbing'
                     : 'grab'
-                  : tool === 'erase' || tool === 'restore'
+                  : tool === 'erase' || tool === 'restore' || tool === 'manualEraser'
                     ? 'none'
                     : tool === 'select'
-                      ? 'pointer'
+                      ? 'default'
                       : 'crosshair',
               }}
             >
@@ -1347,30 +2228,10 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
               height={480}
               onMouseDown={handleBrushStart}
               onMouseMove={handleBrushMove}
-              onMouseUp={() => {
-                if (drawingRef.current) {
-                  drawingRef.current = false;
-                  const last = modalStateRef.current.strokes[modalStateRef.current.strokes.length - 1];
-                  renderOverlayCanvas();
-                  if (removeMethod === 'color') {
-                    applyChromaRemoval();
-                  } else if (last) {
-                    applyStrokeToPreview(last);
-                  }
-                }
-              }}
+              onMouseUp={finishActiveStroke}
               onMouseLeave={() => {
                 setBrushCursor(null);
-                if (drawingRef.current) {
-                  drawingRef.current = false;
-                  const last = modalStateRef.current.strokes[modalStateRef.current.strokes.length - 1];
-                  renderOverlayCanvas();
-                  if (removeMethod === 'color') {
-                    applyChromaRemoval();
-                  } else if (last) {
-                    applyStrokeToPreview(last);
-                  }
-                }
+                finishActiveStroke();
               }}
               style={{
                 position: 'absolute',
@@ -1381,6 +2242,17 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
               }}
             />
             </div>
+            <canvas
+              ref={antsCanvasRef}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                pointerEvents: 'none',
+                zIndex: 8,
+              }}
+            />
             {liveUpdating && (
               <div
                 style={{
@@ -1729,52 +2601,14 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                     </button>
                   </div>
                 </div>
-                <div className="slider-row">
-                  <div className="slider-header">
-                    <span>{tr('색상 허용치', 'Tolerance')}</span>
-                    <span className="slider-val">{chromaTolerance}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={5}
-                    max={120}
-                    value={chromaTolerance}
-                    onChange={(e) => setChromaTolerance(Number(e.target.value))}
-                  />
-                </div>
-                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div className="panel-card-title">{tr('빠른 선택 도구 (Quick Select)', 'Quick Selection Tool')}</div>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${tool === 'quickSelect' ? 'btn-active' : ''}`}
-                    onClick={() => setTool(tool === 'quickSelect' ? 'select' : 'quickSelect')}
-                  >
-                    <Wand2 size={12} /> {tool === 'quickSelect' ? tr('빠른 선택 사용 중 (Shift+클릭: 추가)', 'Quick Select Active (Shift+Click: Add)') : tr('빠른 선택 시작', 'Start Quick Select')}
-                  </button>
-                  <div className="slider-row">
-                    <div className="slider-header">
-                      <span>{tr('인식 색상 범위', 'Selection Range')}</span>
-                      <span className="slider-val">{quickSelTolerance}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={5}
-                      max={120}
-                      value={quickSelTolerance}
-                      onChange={(e) => setQuickSelTolerance(Number(e.target.value))}
-                    />
-                  </div>
-                  {quickSelCount > 0 && (
-                    <div className="grid-2">
-                      <button type="button" className="btn btn-sm" style={{ color: '#f87171' }} onClick={deleteQuickSelection}>
-                        <Eraser size={12} /> {tr('선택 영역 삭제', 'Delete Area')}
-                      </button>
-                      <button type="button" className="btn btn-sm" onClick={clearQuickSelection}>
-                        {tr('선택 해제', 'Clear')}
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <InlineSliderRow
+                  label={tr('색상 허용치', 'Tolerance')}
+                  value={chromaTolerance}
+                  min={5}
+                  max={120}
+                  step={1}
+                  onChange={setChromaTolerance}
+                />
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -1798,32 +2632,189 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
               </div>
             )}
 
+            <div className="panel-card" style={{ gap: 8 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 4,
+                  borderBottom: '1px solid var(--border)',
+                  paddingBottom: 6,
+                }}
+              >
+                <button
+                  type="button"
+                  className={`btn btn-sm ${eraserQuickTab === 'eraser' ? 'btn-active' : ''}`}
+                  style={{ fontSize: 12.5, padding: '0 6px' }}
+                  onClick={() => {
+                    setEraserQuickTab('eraser');
+                    lastStrokeEndRef.current = null;
+                    setTool('manualEraser');
+                  }}
+                >
+                  <Eraser size={12} /> {tr('지우개', 'Eraser')}
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${eraserQuickTab === 'quickSelect' ? 'btn-active' : ''}`}
+                  style={{ fontSize: 12.5, padding: '0 6px' }}
+                  onClick={() => {
+                    setEraserQuickTab('quickSelect');
+                    lastStrokeEndRef.current = null;
+                    setTool('quickSelect');
+                  }}
+                >
+                  <Wand2 size={12} /> {tr('빠른 선택 도구', 'Quick Select')}
+                </button>
+              </div>
+
+              {eraserQuickTab === 'eraser' ? (
+                <>
+                  <InlineSliderRow
+                    label={tr('지우개 크기', 'Eraser Size')}
+                    value={eraserSizePx}
+                    min={1}
+                    max={40}
+                    step={1}
+                    unit="px"
+                    allowOverflowMax
+                    onChange={(v) => {
+                      setEraserSizePx(v);
+                      setEraserSizeInput(String(v));
+                    }}
+                  />
+                  <InlineSliderRow
+                    label={tr('선명도', 'Sharpness')}
+                    value={eraserSharpness}
+                    min={0}
+                    max={100}
+                    step={1}
+                    unit="%"
+                    onChange={setEraserSharpness}
+                  />
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                    {tr('Shift+드래그 또는 Shift+클릭으로 직선 지우기', 'Shift+Drag or Shift+Click for straight lines')}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={manualEraseStrokes.length === 0}
+                    onClick={() => {
+                      if (manualEraseStrokes.length > 0) pushModalHistory();
+                      setManualEraseStrokes([]);
+                      lastStrokeEndRef.current = null;
+                      if (removeMethod === 'color' || chromaActive) {
+                        window.setTimeout(() => applyChromaRemoval(), 0);
+                      } else if (analysis && selectedIds.length > 0 && isVision && aiEngine !== 'rembg-api') {
+                        visionExtract({
+                          imageDataUrl: imageSrc,
+                          instanceIds: selectedIds,
+                          threshold,
+                          edgeShift,
+                          feather,
+                          trim: false,
+                          brushStrokesJson: JSON.stringify(strokes),
+                          backend: aiEngine,
+                          onnxQuality,
+                        })
+                          .then((res) => applyManualEraseToDataUrl(res.imageDataUrl, [], quickErasedAlphaRef.current))
+                          .then((url) => {
+                            setPreviewUrl(url);
+                            setLiveMaskReady(true);
+                          })
+                          .catch(() => {});
+                      } else {
+                        applyManualEraseToDataUrl(imageSrc, [], quickErasedAlphaRef.current).then(setPreviewUrl);
+                      }
+                    }}
+                  >
+                    {tr('지우개 초기화', 'Clear Eraser')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <InlineSliderRow
+                    label={tr('인식 민감도', 'Sensitivity')}
+                    value={quickSelTolerance}
+                    min={5}
+                    max={120}
+                    step={1}
+                    onChange={setQuickSelTolerance}
+                  />
+                  <InlineSliderRow
+                    label={tr('영역 확장/축소', 'Expand / Contract')}
+                    value={quickSelExpand}
+                    min={-15}
+                    max={15}
+                    step={1}
+                    unit="px"
+                    onChange={setQuickSelExpand}
+                  />
+                  <InlineSliderRow
+                    label={tr('주변 부드럽게', 'Edge Feather')}
+                    value={quickSelFeather}
+                    min={0}
+                    max={10}
+                    step={1}
+                    unit="px"
+                    onChange={setQuickSelFeather}
+                  />
+                  {quickSelCount > 0 && (
+                    <div className="grid-2">
+                      <button type="button" className="btn btn-sm" style={{ color: '#f87171' }} onClick={deleteQuickSelection}>
+                        <Eraser size={12} /> {tr('선택 영역 삭제', 'Delete Area')}
+                      </button>
+                      <button type="button" className="btn btn-sm" onClick={clearQuickSelection}>
+                        {tr('선택 해제', 'Clear')}
+                      </button>
+                    </div>
+                  )}
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                    {tr('클릭 시 같은 색 영역을 자동 마킹합니다 (Delete: 삭제 · Esc: 해제)', 'Click to mark matching colors (Delete: Erase · Esc: Clear)')}
+                  </div>
+                </>
+              )}
+            </div>
+
             <div className="panel-card">
               <div className="panel-card-title">{tr('수동 브러시 보정', 'Manual Brush Touch-up')}</div>
-              <div className="grid-3">
-                <button type="button" className={`btn btn-sm ${tool === 'select' ? 'btn-active' : ''}`} onClick={() => setTool('select')}>
-                  {tr('선택', 'Select')}
-                </button>
-                <button type="button" className={`btn btn-sm ${tool === 'erase' ? 'btn-active' : ''}`} onClick={() => setTool('erase')}>
+              <div className="grid-2">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${tool === 'erase' ? 'btn-active' : ''}`}
+                  onClick={() => {
+                    lastStrokeEndRef.current = null;
+                    setTool(tool === 'erase' ? 'select' : 'erase');
+                  }}
+                >
                   <Eraser size={12} /> {tr('지우기', 'Erase')}
                 </button>
-                <button type="button" className={`btn btn-sm ${tool === 'restore' ? 'btn-active' : ''}`} onClick={() => setTool('restore')}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${tool === 'restore' ? 'btn-active' : ''}`}
+                  onClick={() => {
+                    lastStrokeEndRef.current = null;
+                    setTool(tool === 'restore' ? 'select' : 'restore');
+                  }}
+                >
                   <Paintbrush size={12} /> {tr('복원', 'Restore')}
                 </button>
               </div>
-              <div className="slider-row">
-                <div className="slider-header">
-                  <span>{tr('브러시 크기', 'Brush Size')}</span>
-                  <span className="slider-val">{Math.round(brushSize * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.01}
-                  max={0.1}
-                  step={0.005}
-                  value={brushSize}
-                  onChange={(e) => setBrushSize(Number(e.target.value))}
-                />
+              <InlineSliderRow
+                label={tr('브러시 크기', 'Brush Size')}
+                value={brushSizePx}
+                min={1}
+                max={40}
+                step={1}
+                unit="px"
+                allowOverflowMax
+                onChange={(v) => {
+                  setBrushSizePx(v);
+                  setBrushSizeInput(String(v));
+                }}
+              />
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                {tr('Shift+드래그 또는 Shift+클릭으로 직선 영역 지정', 'Shift+Drag or Shift+Click for straight lines')}
               </div>
               <button
                 type="button"
@@ -1831,6 +2822,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
                 onClick={() => {
                   if (strokes.length > 0) pushModalHistory();
                   setStrokes([]);
+                  lastStrokeEndRef.current = null;
                 }}
               >
                 {tr('브러시 초기화', 'Clear Strokes')}
@@ -1839,27 +2831,35 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
 
             <div className="panel-card">
               <div className="panel-card-title">{tr('경계 세부 보정', 'Edge Refinement')}</div>
-              <div className="slider-row">
-                <div className="slider-header">
-                  <span>{tr('민감도 (임계값)', 'Threshold')}</span>
-                  <span className="slider-val">{threshold.toFixed(2)}</span>
-                </div>
-                <input type="range" min={0.1} max={0.9} step={0.02} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} />
-              </div>
-              <div className="slider-row">
-                <div className="slider-header">
-                  <span>{tr('외곽선 축소/확장', 'Edge Shift')}</span>
-                  <span className="slider-val">{edgeShift.toFixed(1)}px</span>
-                </div>
-                <input type="range" min={-8} max={8} step={0.5} value={edgeShift} onChange={(e) => setEdgeShift(Number(e.target.value))} />
-              </div>
-              <div className="slider-row">
-                <div className="slider-header">
-                  <span>{tr('경계 부드럽게 (페더)', 'Feather')}</span>
-                  <span className="slider-val">{feather.toFixed(1)}px</span>
-                </div>
-                <input type="range" min={0} max={8} step={0.5} value={feather} onChange={(e) => setFeather(Number(e.target.value))} />
-              </div>
+              <InlineSliderRow
+                label={tr('민감도', 'Threshold')}
+                value={threshold}
+                min={0.1}
+                max={0.9}
+                step={0.02}
+                decimals={2}
+                onChange={setThreshold}
+              />
+              <InlineSliderRow
+                label={tr('외곽선 축소/확장', 'Edge Shift')}
+                value={edgeShift}
+                min={-8}
+                max={8}
+                step={0.5}
+                unit="px"
+                decimals={1}
+                onChange={setEdgeShift}
+              />
+              <InlineSliderRow
+                label={tr('경계 부드럽게', 'Feather')}
+                value={feather}
+                min={0}
+                max={8}
+                step={0.5}
+                unit="px"
+                decimals={1}
+                onChange={setFeather}
+              />
               <label className="field-row" style={{ cursor: 'pointer' }}>
                 <span>{tr('여백 자동 자르기', 'Trim Transparency')}</span>
                 <input type="checkbox" checked={trim} onChange={(e) => setTrim(e.target.checked)} />
@@ -1984,7 +2984,7 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
           </div>
         )}
       </div>
-      {brushCursor && !isPanMode && (tool === 'erase' || tool === 'restore') && (
+      {brushCursor && !isPanMode && (tool === 'erase' || tool === 'restore' || tool === 'manualEraser') && (
         <div
           style={{
             position: 'fixed',
@@ -1993,9 +2993,19 @@ export const BgRemoveModal: React.FC<BgRemoveModalProps> = ({ imageSrc, canvasBg
             width: brushCursor.diameter,
             height: brushCursor.diameter,
             borderRadius: '50%',
-            border: tool === 'erase' ? '1.5px solid rgba(255, 80, 80, 0.95)' : '1.5px solid rgba(52, 211, 153, 0.95)',
+            border:
+              tool === 'manualEraser'
+                ? '1.5px solid rgba(249, 115, 22, 0.95)'
+                : tool === 'erase'
+                  ? '1.5px solid rgba(255, 80, 80, 0.95)'
+                  : '1.5px solid rgba(52, 211, 153, 0.95)',
             boxShadow: '0 0 0 1px rgba(0,0,0,0.5)',
-            background: tool === 'erase' ? 'rgba(239, 68, 68, 0.14)' : 'rgba(34, 197, 94, 0.14)',
+            background:
+              tool === 'manualEraser'
+                ? 'rgba(249, 115, 22, 0.14)'
+                : tool === 'erase'
+                  ? 'rgba(239, 68, 68, 0.14)'
+                  : 'rgba(34, 197, 94, 0.14)',
             pointerEvents: 'none',
             zIndex: 2000,
           }}

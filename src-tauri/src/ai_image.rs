@@ -818,8 +818,10 @@ pub async fn generate_ai_image(request: AiImageRequest) -> Result<AiImageResult,
             tokio::fs::create_dir_all(&tmp_dir)
                 .await
                 .map_err(|e| format!("임시 폴더 생성 실패: {}", e))?;
+            let tmp_dir_str = tmp_dir.to_string_lossy().to_string();
             let formatted_prompt = format!("Create a high-quality {} image (no text, no watermarks): {}", aspect, prompt);
 
+            let started_at = std::time::Instant::now();
             let output = Command::new(&bin)
                 .env("PATH", enhanced_path_env())
                 .args([
@@ -830,7 +832,7 @@ pub async fn generate_ai_image(request: AiImageRequest) -> Result<AiImageResult,
                     "--wait",
                     "240",
                     "--download",
-                    &tmp_dir.to_string_lossy(),
+                    &tmp_dir_str,
                 ])
                 .output()
                 .await
@@ -847,32 +849,113 @@ pub async fn generate_ai_image(request: AiImageRequest) -> Result<AiImageResult,
                 return Err(format!("Muse CLI 오류: {}", msg.chars().take(320).collect::<String>()));
             }
 
-            let mut chosen: Option<PathBuf> = None;
+            let pick_downloaded_file = |stdout: &str| -> Option<PathBuf> {
+                if let Some(json) = parse_trailing_json(stdout) {
+                    if let Some(arr) = json["downloads"].as_array() {
+                        for d in arr.iter().rev() {
+                            let p_str = d["saved_to"]
+                                .as_str()
+                                .or_else(|| d["file"].as_str())
+                                .or_else(|| d["path"].as_str())
+                                .unwrap_or("");
+                            let p = PathBuf::from(p_str);
+                            if p.is_file() {
+                                return Some(p);
+                            }
+                        }
+                    } else if let Some(p_str) = json["saved_to"]
+                        .as_str()
+                        .or_else(|| json["file"].as_str())
+                    {
+                        let p = PathBuf::from(p_str);
+                        if p.is_file() {
+                            return Some(p);
+                        }
+                    }
+                }
+                None
+            };
+
             let stdout_str = String::from_utf8_lossy(&output.stdout);
             if let Some(json) = parse_trailing_json(&stdout_str) {
                 if let Some(dl_err) = json["download_error"].as_str() {
                     let _ = std::fs::remove_dir_all(&tmp_dir);
                     return Err(format!("Muse CLI 다운로드 오류: {}", dl_err));
                 }
-                if let Some(arr) = json["downloads"].as_array() {
-                    for d in arr.iter().rev() {
-                        let p_str = d["saved_to"]
-                            .as_str()
-                            .or_else(|| d["file"].as_str())
-                            .or_else(|| d["path"].as_str())
-                            .unwrap_or("");
-                        let p = PathBuf::from(p_str);
-                        if p.is_file() {
-                            chosen = Some(p);
-                            break;
-                        }
-                    }
-                }
             }
+            let mut chosen = pick_downloaded_file(&stdout_str);
             if chosen.is_none() {
                 let mut found = Vec::new();
                 collect_media_files(&tmp_dir, &mut found);
                 chosen = found.pop();
+            }
+
+            // Fallback: muse-cli `send --download` stops waiting after 15s of quiet time,
+            // which can return before slow image generation (e.g. transparent PNG) finishes.
+            // Poll the thread's files and download the generated image once it appears.
+            if chosen.is_none() {
+                let max_total = Duration::from_secs(240);
+                let min_poll = Duration::from_secs(60);
+                let poll_deadline = started_at + max_total;
+                let fallback_deadline = std::time::Instant::now() + min_poll;
+                let deadline = std::cmp::max(poll_deadline, fallback_deadline);
+
+                while std::time::Instant::now() < deadline && chosen.is_none() {
+                    if let Ok(files_out) = Command::new(&bin)
+                        .env("PATH", enhanced_path_env())
+                        .args(["files", "--thread", &thread_id, "--limit", "20"])
+                        .output()
+                        .await
+                    {
+                        if files_out.status.success() {
+                            let files_stdout = String::from_utf8_lossy(&files_out.stdout);
+                            if let Some(serde_json::Value::Array(items)) = parse_trailing_json(&files_stdout) {
+                                let target_ref = items.iter().rev().find_map(|item| {
+                                    let kind = item["kind"].as_str().unwrap_or("");
+                                    let mime = item["mime"].as_str().unwrap_or("");
+                                    let path = item["path"].as_str().unwrap_or("");
+                                    let lower_path = path.to_lowercase();
+                                    let is_image = kind == "image"
+                                        || mime.starts_with("image/")
+                                        || [".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"]
+                                            .iter()
+                                            .any(|ext| lower_path.ends_with(ext));
+                                    if !is_image {
+                                        return None;
+                                    }
+                                    if !path.is_empty() {
+                                        Some(path.to_string())
+                                    } else {
+                                        item["variants"]["original"].as_str().map(|s| s.to_string())
+                                    }
+                                });
+
+                                if let Some(file_ref) = target_ref {
+                                    if let Ok(dl_out) = Command::new(&bin)
+                                        .env("PATH", enhanced_path_env())
+                                        .args(["download", &file_ref, "--thread", &thread_id, "-o", &tmp_dir_str, "-f"])
+                                        .output()
+                                        .await
+                                    {
+                                        if dl_out.status.success() {
+                                            let dl_stdout = String::from_utf8_lossy(&dl_out.stdout);
+                                            chosen = pick_downloaded_file(&dl_stdout);
+                                            if chosen.is_none() {
+                                                let mut found = Vec::new();
+                                                collect_media_files(&tmp_dir, &mut found);
+                                                chosen = found.pop();
+                                            }
+                                        }
+                                    }
+                                    if chosen.is_some() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
             }
 
             let result = if let Some(img_path) = chosen {

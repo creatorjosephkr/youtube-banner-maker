@@ -389,11 +389,19 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   const isPenActive = isPenTool(activeTool);
   const currentShapeOption = SHAPE_OPTIONS.find((opt) => opt.id === lastShapeTool) || SHAPE_OPTIONS[0];
   const isShapeActive = SHAPE_OPTIONS.some((o) => o.id === activeTool);
+  const anyMenuOpen = imageMenuOpen || aiOpen || shapeMenuOpen || marqueeMenuOpen || lassoMenuOpen || penMenuOpen;
+
+  const closeOtherMenus = (except?: 'image' | 'ai' | 'shape' | 'marquee' | 'lasso' | 'pen') => {
+    if (except !== 'lasso') setLassoMenuOpen(false);
+    if (except !== 'marquee') setMarqueeMenuOpen(false);
+    if (except !== 'pen') setPenMenuOpen(false);
+    if (except !== 'shape') setShapeMenuOpen(false);
+    if (except !== 'image') setImageMenuOpen(false);
+    if (except !== 'ai' && !aiLoading) setAiOpen(false);
+  };
 
   const handleToggleShapeMenu = () => {
-    setLassoMenuOpen(false);
-    setMarqueeMenuOpen(false);
-    setPenMenuOpen(false);
+    closeOtherMenus('shape');
     if (shapeBtnRef.current) {
       const rect = shapeBtnRef.current.getBoundingClientRect();
       setShapeMenuPos({ top: Math.min(rect.top, window.innerHeight - 360), left: rect.right + 8 });
@@ -402,9 +410,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   };
 
   const handleToggleLassoMenu = () => {
-    setMarqueeMenuOpen(false);
-    setPenMenuOpen(false);
-    setShapeMenuOpen(false);
+    closeOtherMenus('lasso');
     if (lassoBtnRef.current) {
       const rect = lassoBtnRef.current.getBoundingClientRect();
       setMenuPos({ top: rect.top, left: rect.right + 8 });
@@ -413,9 +419,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   };
 
   const handleToggleMarqueeMenu = () => {
-    setLassoMenuOpen(false);
-    setPenMenuOpen(false);
-    setShapeMenuOpen(false);
+    closeOtherMenus('marquee');
     if (marqueeBtnRef.current) {
       const rect = marqueeBtnRef.current.getBoundingClientRect();
       setMarqueeMenuPos({ top: rect.top, left: rect.right + 8 });
@@ -424,9 +428,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   };
 
   const handleTogglePenMenu = () => {
-    setLassoMenuOpen(false);
-    setMarqueeMenuOpen(false);
-    setShapeMenuOpen(false);
+    closeOtherMenus('pen');
     if (penBtnRef.current) {
       const rect = penBtnRef.current.getBoundingClientRect();
       setPenMenuPos({ top: Math.min(rect.top, window.innerHeight - 280), left: rect.right + 8 });
@@ -449,11 +451,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
               className={`tool-btn ${imageMenuOpen ? 'active' : ''}`}
               style={{ position: 'relative' }}
               onClick={() => {
-                setLassoMenuOpen(false);
-                setMarqueeMenuOpen(false);
-                setPenMenuOpen(false);
-                setShapeMenuOpen(false);
-                if (!aiLoading) setAiOpen(false);
+                closeOtherMenus('image');
                 if (imageBtnRef.current) {
                   const rect = imageBtnRef.current.getBoundingClientRect();
                   setImageMenuPos({ top: rect.top, left: rect.right + 8 });
@@ -491,10 +489,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
               type="button"
               className={`tool-btn ${aiOpen ? 'active' : ''}`}
               onClick={() => {
-                setLassoMenuOpen(false);
-                setMarqueeMenuOpen(false);
-                setPenMenuOpen(false);
-                setShapeMenuOpen(false);
+                closeOtherMenus('ai');
                 setAiError(null);
                 if (aiBtnRef.current) {
                   const rect = aiBtnRef.current.getBoundingClientRect();
@@ -517,7 +512,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
               key="shape-group"
               ref={shapeBtnRef}
               type="button"
-              className={`tool-btn ${isShapeActive || shapeMenuOpen ? 'active' : ''}`}
+              className={`tool-btn ${shapeMenuOpen || (!anyMenuOpen && isShapeActive) ? 'active' : ''}`}
               style={{ position: 'relative' }}
               onClick={handleToggleShapeMenu}
               title={tr(currentShapeOption.titleKo, currentShapeOption.titleEn)}
@@ -548,8 +543,11 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
             <button
               key="clipart"
               type="button"
-              className={`tool-btn ${activeTool === 'clipart' ? 'active' : ''}`}
-              onClick={onOpenClipart}
+              className={`tool-btn ${!anyMenuOpen && activeTool === 'clipart' ? 'active' : ''}`}
+              onClick={() => {
+                closeOtherMenus();
+                onOpenClipart();
+              }}
               title={tr(t.titleKo, t.titleEn)}
             >
               {t.icon}
@@ -563,7 +561,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
               key="marquee-group"
               ref={marqueeBtnRef}
               type="button"
-              className={`tool-btn ${isMarqueeActive || marqueeMenuOpen ? 'active' : ''}`}
+              className={`tool-btn ${marqueeMenuOpen || (!anyMenuOpen && isMarqueeActive) ? 'active' : ''}`}
               style={{ position: 'relative' }}
               onClick={handleToggleMarqueeMenu}
               title={tr(currentMarqueeOption.titleKo, currentMarqueeOption.titleEn)}
@@ -595,7 +593,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
               key="lasso-group"
               ref={lassoBtnRef}
               type="button"
-              className={`tool-btn ${isLassoActive || lassoMenuOpen ? 'active' : ''}`}
+              className={`tool-btn ${lassoMenuOpen || (!anyMenuOpen && isLassoActive) ? 'active' : ''}`}
               style={{ position: 'relative' }}
               onClick={handleToggleLassoMenu}
               title={tr(currentLassoOption.titleKo, currentLassoOption.titleEn)}
@@ -627,7 +625,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
               key="pen-group"
               ref={penBtnRef}
               type="button"
-              className={`tool-btn ${isPenActive || penMenuOpen ? 'active' : ''}`}
+              className={`tool-btn ${penMenuOpen || (!anyMenuOpen && isPenActive) ? 'active' : ''}`}
               style={{ position: 'relative' }}
               onClick={handleTogglePenMenu}
               title={tr(currentPenOption.titleKo, currentPenOption.titleEn)}
@@ -664,12 +662,9 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
           <button
             key={t.id}
             type="button"
-            className={`tool-btn ${activeTool === t.id ? 'active' : ''}`}
+            className={`tool-btn ${!anyMenuOpen && activeTool === t.id ? 'active' : ''}`}
             onClick={() => {
-              setLassoMenuOpen(false);
-              setMarqueeMenuOpen(false);
-              setPenMenuOpen(false);
-              setShapeMenuOpen(false);
+              closeOtherMenus();
               onSelectTool(t.id as ToolMode);
             }}
             title={tr(t.titleKo, t.titleEn)}

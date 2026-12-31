@@ -154,7 +154,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
         className="modal-card"
-        style={{ width: 920, maxWidth: '95vw', maxHeight: '94vh', fontSize: 14 }}
+        style={{ width: 920, height: 'min(94vh, 960px)', maxWidth: '95vw', maxHeight: '94vh', fontSize: 14 }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="modal-header" style={{ fontSize: 16 }}>
@@ -192,7 +192,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        <div className="modal-body" style={{ padding: 14, overflowY: 'auto' }}>
+        <div className="modal-body" style={{ padding: 14, overflowY: 'auto', scrollbarGutter: 'stable' }}>
           {activeTab === 'general' ? (
           <div className="settings-grid-2">
             {/* Column 1: 외관 & 테마, 프로젝트 관리, 저장 기본값 */}

@@ -4,16 +4,22 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
   ChevronDown,
   ChevronUp,
   FlipHorizontal,
   FlipVertical,
+  Group,
   Image as ImageIcon,
   ImageMinus,
   ImagePlus,
   Italic,
   Layers,
   Maximize,
+  PenTool,
   Plus,
   RotateCcw,
   RotateCw,
@@ -22,6 +28,7 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Ungroup,
 } from 'lucide-react';
 import { BUILTIN_TEXT_PRESETS } from '../data/defaultPresets';
 import { TYPOGRAPHY_PRESETS, getAllTypographyPresetFontFamilies } from '../data/typographyPresets';
@@ -46,6 +53,7 @@ import {
 } from '../types/editor';
 import { PHOTO_COLOR_PRESETS } from '../utils/shapeImageAdjust';
 import { computeAutoTextBounds, resolveTextShadow } from '../utils/canvasRender';
+import { extractSvgPalette, isSvgDataUrl, recolorSvgAllColors, recolorSvgDataUrl } from '../utils/svgVector';
 import {
   FONT_WEIGHT_LABELS,
   ensureFontLoaded,
@@ -108,11 +116,13 @@ interface RightInspectorProps {
   onDeleteBackground: () => void;
   onGroupSelected?: () => void;
   onUngroupSelected?: () => void;
+  onSetClippingMask?: () => void;
+  onReleaseClippingMask?: () => void;
   onSelectLayers: (ids: string[]) => void;
   onUpdateLayer: (id: string, patch: Partial<CanvasLayer>, commit?: boolean) => void;
   onDuplicateLayer: (id: string) => void;
   onDeleteLayer: (id: string) => void;
-  onMoveLayerOrder: (id: string, dir: 'up' | 'down') => void;
+  onMoveLayerOrder: (id: string, dir: 'up' | 'down' | 'top' | 'bottom') => void;
   onReorderLayers: (fromId: string, toId: string) => void;
   onAlignLayers: (mode: 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom') => void;
   onAddLayer: (kind: 'image' | 'text' | 'shape' | 'brush') => void;
@@ -124,6 +134,8 @@ interface RightInspectorProps {
   onDeleteGoogleFont?: (family: string) => Promise<void>;
   onOpenBgRemove: () => void;
   onOpenShapeImage: () => void;
+  onOpenVectorEdit?: (layerId: string) => void;
+  onDecomposeSvg?: (layerId: string) => void;
   onInsertTypographyPreset: (presetId: string) => void;
   activeTypoPreviewId?: string | null;
   onInsertArrowStamp: (stampId: string) => void;
@@ -256,6 +268,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onDeleteBackground,
   onGroupSelected,
   onUngroupSelected,
+  onSetClippingMask,
+  onReleaseClippingMask,
   onSelectLayers,
   onUpdateLayer,
   onDuplicateLayer,
@@ -272,6 +286,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onDeleteGoogleFont,
   onOpenBgRemove,
   onOpenShapeImage,
+  onOpenVectorEdit,
+  onDecomposeSvg,
   onInsertTypographyPreset,
   activeTypoPreviewId = null,
   onInsertArrowStamp,
@@ -292,6 +308,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onActivateRainbowStops,
 }) => {
   const { lang, tr } = useI18n();
+  const textPasteRef = useRef(false);
   const [newPresetName, setNewPresetName] = useState('');
   const [textSubTab, setTextSubTab] = useState<'font' | 'typography' | 'style'>('font');
   const [, setTypoFontTick] = useState(0);
@@ -566,6 +583,62 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           : tr('캔버스에서 개체를 선택하면 속성을 편집할 수 있습니다.', 'Select an object on the canvas to edit its properties.')}
                 </div>
               )}
+            {/* Multi-Selection / Group / Clipping Mask Card */}
+            {selectedIds.length >= 1 && (() => {
+              const selLayers = doc.layers.filter((l) => selectedIds.includes(l.id));
+              const hasGroup = selLayers.some((l) => Boolean(l.groupId));
+              const hasMask = selLayers.some((l) => Boolean(l.clipMaskId) || Boolean(l.isClipMaskBase));
+              const showCard = selectedIds.length >= 2 || hasGroup || hasMask;
+              if (!showCard) return null;
+              const canGroup = selectedIds.length >= 2 && Boolean(onGroupSelected);
+              const canUngroup = hasGroup && Boolean(onUngroupSelected);
+              const canSetMask = selectedIds.length >= 2 && Boolean(onSetClippingMask);
+              const canReleaseMask = hasMask && Boolean(onReleaseClippingMask);
+              return (
+                <div className="panel-card">
+                  <div className="panel-card-title">
+                    <span>{tr('그룹 · 클리핑 마스크', 'Group · Clipping Mask')}</span>
+                    <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>
+                      {tr(`${selLayers.length}개 선택`, `${selLayers.length} selected`)}
+                    </span>
+                  </div>
+                  <div className="grid-2" style={{ gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!canGroup}
+                      onClick={() => onGroupSelected?.()}
+                    >
+                      <Group size={12} /> {tr('그룹', 'Group')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!canUngroup}
+                      onClick={() => onUngroupSelected?.()}
+                    >
+                      <Ungroup size={12} /> {tr('언그룹', 'Ungroup')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!canSetMask}
+                      onClick={() => onSetClippingMask?.()}
+                    >
+                      <Layers size={12} /> {tr('클리핑 마스크 설정', 'Set Clip Mask')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!canReleaseMask}
+                      onClick={() => onReleaseClippingMask?.()}
+                    >
+                      <Layers size={12} /> {tr('클리핑 마스크 해제', 'Release Mask')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
             {/* Transform Card */}
             {layer && (
               <div className="panel-card">
@@ -591,11 +664,14 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <EditableNumberInput value={layer.height} min={10} onCommit={(val) => onUpdateLayer(layer.id, { height: val }, true)} />
                   </label>
                 </div>
-                {layer.type === 'clipart' && (() => {
+                {(layer.type === 'clipart' || layer.type === 'image') && (() => {
+                  const isImg = layer.type === 'image';
+                  const maxInput = isImg ? 4096 : 1440;
+                  const maxSlider = isImg ? 2560 : 1200;
                   const curSize = Math.round(Math.max(layer.width, layer.height));
                   const ratio = layer.width / Math.max(1, layer.height);
                   const applySize = (nextSize: number, commit: boolean) => {
-                    const s = Math.max(24, Math.min(1440, nextSize));
+                    const s = Math.max(24, Math.min(maxInput, nextSize));
                     const nextW = ratio >= 1 ? s : s * ratio;
                     const nextH = ratio >= 1 ? s / ratio : s;
                     const cx = layer.x + layer.width / 2;
@@ -618,7 +694,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         <EditableNumberInput
                           value={curSize}
                           min={24}
-                          max={1440}
+                          max={maxInput}
                           style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
                           onCommit={(val) => applySize(val, true)}
                         />
@@ -626,8 +702,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       <input
                         type="range"
                         min={24}
-                        max={1200}
-                        value={Math.min(1200, Math.max(24, curSize))}
+                        max={maxSlider}
+                        value={Math.min(maxSlider, Math.max(24, curSize))}
                         onChange={(e) => applySize(Number(e.target.value), false)}
                       />
                     </div>
@@ -646,9 +722,136 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   </div>
                   <input type="range" min={-180} max={180} value={layer.rotation} onChange={(e) => onUpdateLayer(layer.id, { rotation: Number(e.target.value) })} />
                 </div>
+                {(() => {
+                  const layerIdx = doc.layers.findIndex((l) => l.id === layer.id);
+                  const isTop = layerIdx >= doc.layers.length - 1;
+                  const isBottom = layerIdx <= 0;
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <span className="field-label">{tr('순서 정렬', 'Layer Order')}</span>
+                      <div className="grid-4" style={{ gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '0 4px', fontSize: 11.5 }}
+                          disabled={isTop}
+                          title={tr('맨 위로', 'Bring to Front')}
+                          onClick={() => onMoveLayerOrder(layer.id, 'top')}
+                        >
+                          <ArrowUpToLine size={12} /> {tr('맨 위', 'Front')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '0 4px', fontSize: 11.5 }}
+                          disabled={isTop}
+                          title={tr('위로', 'Bring Forward')}
+                          onClick={() => onMoveLayerOrder(layer.id, 'up')}
+                        >
+                          <ArrowUp size={12} /> {tr('위로', 'Up')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '0 4px', fontSize: 11.5 }}
+                          disabled={isBottom}
+                          title={tr('아래로', 'Send Backward')}
+                          onClick={() => onMoveLayerOrder(layer.id, 'down')}
+                        >
+                          <ArrowDown size={12} /> {tr('아래로', 'Down')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '0 4px', fontSize: 11.5 }}
+                          disabled={isBottom}
+                          title={tr('맨 아래로', 'Send to Back')}
+                          onClick={() => onMoveLayerOrder(layer.id, 'bottom')}
+                        >
+                          <ArrowDownToLine size={12} /> {tr('맨 아래', 'Back')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
+            {/* Vector Edit Card (for SVG image & clipart layers) */}
+            {(layer?.type === 'image' || layer?.type === 'clipart') && isSvgDataUrl(layer.props.src) && (() => {
+              const palette = extractSvgPalette(layer.props.src);
+              return (
+                <div className="panel-card">
+                  <div className="panel-card-title">
+                    <span>{tr('벡터 편집 (SVG)', 'Vector Edit (SVG)')}</span>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      {tr(`${palette.length}색`, `${palette.length} color${palette.length === 1 ? '' : 's'}`)}
+                    </span>
+                  </div>
+                  <div className="grid-2" style={{ gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => onOpenVectorEdit?.(layer.id)}
+                    >
+                      <PenTool size={12} /> {tr('패스 · 노드 편집', 'Edit Paths')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onDecomposeSvg?.(layer.id)}
+                    >
+                      <Ungroup size={12} /> {tr('요소별 분해', 'Split Layers')}
+                    </button>
+                  </div>
+                  {palette.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                      <div className="field-row" style={{ gap: 8 }}>
+                        <span className="field-label" style={{ fontSize: 12 }}>{tr('일괄 단색', 'All One')}</span>
+                        <ColorPickerButton
+                          color={palette[0]?.color || '#ffffff'}
+                          onChange={(c) => {
+                            const nextSrc = recolorSvgAllColors(layer.props.src, c);
+                            const patch =
+                              layer.type === 'image'
+                                ? { props: { ...layer.props, src: nextSrc } }
+                                : { props: { ...layer.props, src: nextSrc } };
+                            onUpdateLayer(layer.id, patch, true);
+                          }}
+                          favorites={favoriteColors}
+                          onAddFavorite={onAddFavoriteColor}
+                          onRemoveFavorite={onRemoveFavoriteColor}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 168, overflowY: 'auto' }}>
+                        {palette.map((entry, idx) => (
+                          <div key={`svg-c-${idx}`} className="field-row" style={{ gap: 8 }}>
+                            <ColorPickerButton
+                              color={entry.color}
+                              onChange={(c) => {
+                                const nextSrc = recolorSvgDataUrl(layer.props.src, entry.color, c);
+                                const patch =
+                                  layer.type === 'image'
+                                    ? { props: { ...layer.props, src: nextSrc } }
+                                    : { props: { ...layer.props, src: nextSrc } };
+                                onUpdateLayer(layer.id, patch, false);
+                              }}
+                              favorites={favoriteColors}
+                              onAddFavorite={onAddFavoriteColor}
+                              onRemoveFavorite={onRemoveFavoriteColor}
+                            />
+                            <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', flex: 1 }}>
+                              {entry.color.toUpperCase()}
+                            </span>
+                            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>×{entry.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {/* Image Layer Properties */}
             {layer?.type === 'image' && (
               <div className="panel-card">
@@ -660,10 +863,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <button type="button" className="btn btn-sm" onClick={() => fitCoverImage(layer, 'contain')}>
                     {tr('캔버스 맞추기', 'Fit Canvas')}
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipX: !layer.props.flipX } }, true)}>
+                  <button type="button" className={`btn btn-sm ${layer.props.flipX ? 'btn-active' : ''}`} onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipX: !layer.props.flipX } }, true)}>
                     <FlipHorizontal size={12} /> {tr('좌우 반전', 'Flip H')}
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipY: !layer.props.flipY } }, true)}>
+                  <button type="button" className={`btn btn-sm ${layer.props.flipY ? 'btn-active' : ''}`} onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipY: !layer.props.flipY } }, true)}>
                     <FlipVertical size={12} /> {tr('상하 반전', 'Flip V')}
                   </button>
                 </div>
@@ -688,7 +891,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   )}
                 </div>
                 <button type="button" className="btn btn-primary" onClick={onOpenBgRemove}>
-                  <Scissors size={13} /> {tr('배경 제거 · 개체 인식', 'Remove Background')}
+                  <Scissors size={13} /> {tr('이미지 배경 제거', 'Remove Background')}
                 </button>
                 <div className="slider-row">
                   <div className="slider-header">
@@ -1808,7 +2011,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       onCommit={(val) => {
                         const nextStyle = { ...layer.props.style, fontSize: val };
                         const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } }, true);
+                        onUpdateLayer(layer.id, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, props: { ...layer.props, ...(bounds.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}), style: nextStyle } }, true);
                       }}
                     />
                   </div>
@@ -1820,7 +2023,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     onChange={(e) => {
                       const nextStyle = { ...layer.props.style, fontSize: Number(e.target.value) };
                       const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                      onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } });
+                      onUpdateLayer(layer.id, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, props: { ...layer.props, ...(bounds.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}), style: nextStyle } });
                     }}
                   />
                 </div>
@@ -1835,7 +2038,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       onCommit={(val) => {
                         const nextStyle = { ...layer.props.style, letterSpacing: val };
                         const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } }, true);
+                        onUpdateLayer(layer.id, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, props: { ...layer.props, ...(bounds.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}), style: nextStyle } }, true);
                       }}
                     />
                   </div>
@@ -1847,7 +2050,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     onChange={(e) => {
                       const nextStyle = { ...layer.props.style, letterSpacing: Number(e.target.value) };
                       const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                      onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } });
+                      onUpdateLayer(layer.id, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, props: { ...layer.props, ...(bounds.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}), style: nextStyle } });
                     }}
                   />
                 </div>
@@ -1863,7 +2066,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       onCommit={(val) => {
                         const nextStyle = { ...layer.props.style, lineHeight: val };
                         const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } }, true);
+                        onUpdateLayer(layer.id, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, props: { ...layer.props, ...(bounds.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}), style: nextStyle } }, true);
                       }}
                     />
                   </div>
@@ -1876,7 +2079,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     onChange={(e) => {
                       const nextStyle = { ...layer.props.style, lineHeight: Number(e.target.value) };
                       const bounds = computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: false });
-                      onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, style: nextStyle } });
+                      onUpdateLayer(layer.id, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, props: { ...layer.props, ...(bounds.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}), style: nextStyle } });
                     }}
                   />
                 </div>
@@ -1908,10 +2111,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   </div>
                 )}
                 <div className="grid-2">
-                  <button type="button" className="btn btn-sm" onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipX: !layer.props.flipX } }, true)}>
+                  <button type="button" className={`btn btn-sm ${layer.props.flipX ? 'btn-active' : ''}`} onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipX: !layer.props.flipX } }, true)}>
                     <FlipHorizontal size={12} /> {tr('좌우 반전', 'Flip H')}
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipY: !layer.props.flipY } }, true)}>
+                  <button type="button" className={`btn btn-sm ${layer.props.flipY ? 'btn-active' : ''}`} onClick={() => onUpdateLayer(layer.id, { props: { ...layer.props, flipY: !layer.props.flipY } }, true)}>
                     <FlipVertical size={12} /> {tr('상하 반전', 'Flip V')}
                   </button>
                 </div>
@@ -2250,6 +2453,32 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         </button>
                       </div>
                     </div>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '82px minmax(0, 1fr)',
+                        gap: 8,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span className="field-label">{tr('반전', 'Flip')}</span>
+                      <div className="grid-2">
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${bgImg.flipX ? 'btn-active' : ''}`}
+                          onClick={() => updateBgImg({ flipX: !bgImg.flipX }, true)}
+                        >
+                          <FlipHorizontal size={12} /> {tr('좌우 반전', 'Flip H')}
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${bgImg.flipY ? 'btn-active' : ''}`}
+                          onClick={() => updateBgImg({ flipY: !bgImg.flipY }, true)}
+                        >
+                          <FlipVertical size={12} /> {tr('상하 반전', 'Flip V')}
+                        </button>
+                      </div>
+                    </div>
 
                     <div className="slider-row">
                       <div className="slider-header">
@@ -2562,14 +2791,15 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               const nextStyle = { ...layer.props.style, ...normalizedPatch };
               const bounds = opts?.autoBounds
                 ? computeAutoTextBounds(layer, layer.props.text, nextStyle, { shrinkWidth: opts.shrinkWidth ?? false })
-                : {};
+                : null;
               onUpdateLayer(
                 layer.id,
                 {
-                  ...bounds,
+                  ...(bounds ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : {}),
                   props: {
                     ...layer.props,
                     ...(opts?.presetId !== undefined ? { presetId: opts.presetId } : {}),
+                    ...(bounds?.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}),
                     style: nextStyle,
                   },
                 },
@@ -2966,10 +3196,29 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       rows={3}
                       value={layer.props.text}
                       placeholder={tr('글자를 입력하세요', 'Enter your text')}
+                      onPaste={() => {
+                        textPasteRef.current = true;
+                      }}
                       onChange={(e) => {
                         const nextText = e.target.value;
-                        const bounds = computeAutoTextBounds(layer, nextText, layer.props.style, { shrinkWidth: true });
-                        onUpdateLayer(layer.id, { ...bounds, props: { ...layer.props, text: nextText } });
+                        const isPaste = textPasteRef.current;
+                        textPasteRef.current = false;
+                        const bounds = computeAutoTextBounds(layer, nextText, layer.props.style, {
+                          shrinkWidth: true,
+                          clampToCanvas: true,
+                          isPaste,
+                        });
+                        onUpdateLayer(layer.id, {
+                          x: bounds.x,
+                          y: bounds.y,
+                          width: bounds.width,
+                          height: bounds.height,
+                          props: {
+                            ...layer.props,
+                            text: nextText,
+                            ...(bounds.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}),
+                          },
+                        });
                       }}
                     />
                   </div>
@@ -4033,6 +4282,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             onDeleteBackground={onDeleteBackground}
             onGroupSelected={onGroupSelected}
             onUngroupSelected={onUngroupSelected}
+            onSetClippingMask={onSetClippingMask}
+            onReleaseClippingMask={onReleaseClippingMask}
           />
         )}
       </div>

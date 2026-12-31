@@ -164,6 +164,22 @@ export interface ShadowStyle {
   ambientOpacity?: number;
   ambientBlur?: number;
   ambientSpread?: number;
+  // Z-axis tilt (그림자 Z축 기울기)
+  tiltEnabled?: boolean;
+  tiltX?: number; // -80..80 (좌/우 기울기)
+  tiltY?: number; // -80..80 (앞/뒤 기울기: + 뒤로, - 앞으로)
+  tiltScale?: number; // 0.2..2.0 (그림자 길이 스케일)
+  tiltGradientEnabled?: boolean; // 선형 그라데이션 적용 여부
+  tiltGradientStart?: number; // 0..100% 시작 투명도 (개체 가까운 쪽)
+  tiltGradientEnd?: number; // 0..100% 끝 투명도 (개체 먼 쪽)
+  tiltGradientColorEnd?: string; // 선택적 끝 색상
+  tiltBlurFalloff?: number; // 0..60px 멀어질수록 추가 흐림
+  tiltPivotX?: number; // 0..100% 중심점 X (기본 50)
+  tiltPivotY?: number; // 0..100% 중심점 Y (기본 100, 하단 중간)
+  tiltOffsetX?: number; // px Z축 그림자 위치 X 오프셋
+  tiltOffsetY?: number; // px Z축 그림자 위치 Y 오프셋
+  tiltSpreadStart?: number; // 0.2..3.0 원근감 시작 지점(중심점) 폭 배율 (기본 1.0)
+  tiltSpread?: number; // 0.2..3.0 원근감 끝 지점(반대편) 폭 배율 (기본 1.0)
 }
 
 export interface CropRect {
@@ -340,6 +356,7 @@ export interface TextLayerProps {
   presetId: string; // 'none' or preset id
   style: TextStyleConfig;
   distort?: TextDistortCorners | null;
+  autoWrap?: boolean;
 }
 
 export interface ClipartLayerProps {
@@ -362,6 +379,8 @@ export interface BaseLayer {
   opacity: number; // 0..1
   blendMode: BlendMode;
   groupId?: string | null;
+  clipMaskId?: string | null;
+  isClipMaskBase?: boolean;
   x: number;
   y: number;
   width: number;

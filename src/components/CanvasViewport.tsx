@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, FolderPlus, Group, ImageMinus, ImagePlus, Trash2, Ungroup, Upload } from 'lucide-react';
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Copy, Download, FlipHorizontal, FlipVertical, FolderPlus, Group, ImageMinus, ImagePlus, Layers, PenTool, Trash2, Ungroup, Upload } from 'lucide-react';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -21,7 +21,7 @@ import {
 import { clamp, parseColor } from '../utils/color';
 import { clampCenterOffset, getPolygonVertices, getRoundedPolygonSvgPath, getStarVertices } from '../utils/shapeGeometry';
 import { buildCatmullRomSvgPath, computeLinearGradientEndpoints } from '../utils/gradient';
-import { clearTextWarpCache, computeAutoTextBounds, getTextBoxPadding, renderDocumentToCanvas } from '../utils/canvasRender';
+import { clearTextWarpCache, computeAutoTextBounds, getTextBoxPadding, measureTextLayerSize, renderDocumentToCanvas } from '../utils/canvasRender';
 import { ensureFontLoaded, getDocumentFontFamilies } from '../utils/fontLoader';
 import { combineMarquee, marqueeBounds, pointInMarquee, pointInPolygon, scaleMarquee, translateMarquee } from '../utils/marquee';
 import {
@@ -74,11 +74,16 @@ interface CanvasViewportProps {
   onRemoveFromBackground: () => void;
   onSaveImageLayer?: (layerId: string) => void;
   onSaveImageToLibrary?: (layerId: string) => void;
+  onOpenVectorEdit?: (layerId: string) => void;
+  onDecomposeSvg?: (layerId: string) => void;
   onUpdateBackground: (bg: BannerDocument['background'], commit?: boolean) => void;
   onDuplicateLayer: (layerId: string, offset?: Point) => string | null;
   onDeleteLayer: (layerId: string) => void;
+  onMoveLayerOrder?: (id: string, dir: 'up' | 'down' | 'top' | 'bottom') => void;
   onGroupSelected?: () => void;
   onUngroupSelected?: () => void;
+  onSetClippingMask?: () => void;
+  onReleaseClippingMask?: () => void;
   typoPreviewLayers?: CanvasLayer[] | null;
   onConfirmTypoPreview?: () => void;
   onCancelTypoPreview?: () => void;
@@ -242,11 +247,16 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   onRemoveFromBackground,
   onSaveImageLayer,
   onSaveImageToLibrary,
+  onOpenVectorEdit,
+  onDecomposeSvg,
   onUpdateBackground,
   onDuplicateLayer,
   onDeleteLayer,
+  onMoveLayerOrder,
   onGroupSelected,
   onUngroupSelected,
+  onSetClippingMask,
+  onReleaseClippingMask,
   typoPreviewLayers = null,
   onConfirmTypoPreview,
   onCancelTypoPreview,
@@ -367,6 +377,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   const inlineEditOrigRef = useRef<(CanvasLayer & { type: 'text' }) | null>(null);
   const inlineEditDirtyRef = useRef(false);
   const inlineEditSelectAllRef = useRef(false);
+  const inlinePasteRef = useRef(false);
   const [renderTick, setRenderTick] = useState(0);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; layerId: string | null } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
@@ -2060,10 +2071,34 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       if (layer.type === 'text' && drag.origFontSize) {
         const origW = Math.max(1, drag.orig.w);
         const origH = Math.max(1, drag.orig.h);
-        let rawScale = 1;
+
+        // Horizontal side handles (e / w) resize text box width and dynamically reflow wrapped text
         if (dirX !== 0 && dirY === 0) {
-          rawScale = (origW + dirX * du) / origW;
-        } else if (dirY !== 0 && dirX === 0) {
+          const nextW = Math.max(120, Math.round(origW + dirX * du));
+          const wrapped = measureTextLayerSize(layer.props.text, layer.props.style, { maxWidth: nextW });
+          const nextH = wrapped.height;
+          const localShiftX = (dirX * (nextW - drag.orig.w)) / 2;
+          const localShiftY = (nextH - drag.orig.h) / 2;
+          const origCx = drag.orig.x + drag.orig.w / 2;
+          const origCy = drag.orig.y + drag.orig.h / 2;
+          const newCx = origCx + localShiftX * cos - localShiftY * sin;
+          const newCy = origCy + localShiftX * sin + localShiftY * cos;
+
+          onUpdateLayer(layer.id, {
+            x: newCx - nextW / 2,
+            y: newCy - nextH / 2,
+            width: nextW,
+            height: nextH,
+            props: {
+              ...layer.props,
+              autoWrap: true,
+            },
+          });
+          return;
+        }
+
+        let rawScale = 1;
+        if (dirY !== 0 && dirX === 0) {
           rawScale = (origH + dirY * dv) / origH;
         } else {
           const sx = (origW + dirX * du) / origW;
@@ -2073,7 +2108,10 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         const nextFontSize = clamp(Math.round(drag.origFontSize * Math.max(0.05, rawScale)), 12, 600);
         const scale = nextFontSize / Math.max(1, drag.origFontSize);
         const w = Math.max(24, origW * scale);
-        const h = Math.max(24, origH * scale);
+        const nextStyle = { ...layer.props.style, fontSize: nextFontSize };
+        const h = layer.props.autoWrap
+          ? measureTextLayerSize(layer.props.text, nextStyle, { maxWidth: w }).height
+          : Math.max(24, origH * scale);
 
         const localShiftX = (dirX * (w - drag.orig.w)) / 2;
         const localShiftY = (dirY * (h - drag.orig.h)) / 2;
@@ -2089,10 +2127,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           height: h,
           props: {
             ...layer.props,
-            style: {
-              ...layer.props.style,
-              fontSize: nextFontSize,
-            },
+            style: nextStyle,
           },
         });
         return;
@@ -2102,7 +2137,29 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       let h = Math.max(24, drag.orig.h + dirY * dv);
       const ratio = drag.orig.w / Math.max(1, drag.orig.h);
 
-      if ((layer.type === 'image' || layer.type === 'clipart') && drag.handle.length === 2 && !e.shiftKey) {
+      if (layer.type === 'image' && !(e.metaKey || e.ctrlKey)) {
+        const origW = Math.max(1, drag.orig.w);
+        const origH = Math.max(1, drag.orig.h);
+        const minScale = Math.max(24 / origW, 24 / origH);
+        let rawScale = 1;
+        if (dirX !== 0 && dirY !== 0) {
+          const diagLen = Math.hypot(origW, origH);
+          const ux = (dirX * origW) / diagLen;
+          const uy = (dirY * origH) / diagLen;
+          const proj = (du * ux + dv * uy) * 2;
+          rawScale = (diagLen + proj) / diagLen;
+        } else if (dirX !== 0) {
+          rawScale = (origW + dirX * du * 2) / origW;
+        } else if (dirY !== 0) {
+          rawScale = (origH + dirY * dv * 2) / origH;
+        }
+        const scale = Math.max(minScale, rawScale);
+        w = origW * scale;
+        h = origH * scale;
+      } else if (layer.type === 'image' && (e.metaKey || e.ctrlKey)) {
+        w = Math.max(24, drag.orig.w + dirX * du * 2);
+        h = Math.max(24, drag.orig.h + dirY * dv * 2);
+      } else if (layer.type === 'clipart' && drag.handle.length === 2 && !e.shiftKey) {
         const origW = Math.max(1, drag.orig.w);
         const origH = Math.max(1, drag.orig.h);
         const diagLen = Math.hypot(origW, origH);
@@ -2146,8 +2203,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         }
       }
 
-      const localShiftX = (dirX * (w - drag.orig.w)) / 2;
-      const localShiftY = (dirY * (h - drag.orig.h)) / 2;
+      const localShiftX = layer.type === 'image' ? 0 : (dirX * (w - drag.orig.w)) / 2;
+      const localShiftY = layer.type === 'image' ? 0 : (dirY * (h - drag.orig.h)) / 2;
       const origCx = drag.orig.x + drag.orig.w / 2;
       const origCy = drag.orig.y + drag.orig.h / 2;
       const newCx = origCx + localShiftX * cos - localShiftY * sin;
@@ -2445,6 +2502,10 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         ref={stageRef}
         className="canvas-region"
         style={{ cursor, width: '100%', height: '100%' }}
+        onScroll={(e) => {
+          if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;
+          if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0;
+        }}
         onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onMouseEnter={(e) => {
@@ -2475,6 +2536,13 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
             inlineEditDirtyRef.current = false;
             inlineEditSelectAllRef.current = false;
             setInlineEditId(hit.id);
+          } else if (
+            hit &&
+            (hit.type === 'image' || hit.type === 'clipart') &&
+            hit.props.src.startsWith('data:image/svg+xml') &&
+            onOpenVectorEdit
+          ) {
+            onOpenVectorEdit(hit.id);
           } else if (!hit) {
             onInsertImage();
           }
@@ -2492,7 +2560,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
             }
             setContextMenu({
               x: Math.min(e.clientX, window.innerWidth - 190),
-              y: Math.min(e.clientY, window.innerHeight - 240),
+              y: Math.min(e.clientY, window.innerHeight - 400),
               layerId: hit.id,
             });
           } else {
@@ -2504,13 +2572,15 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           }
         }}
       >
-        {/* Transformed 2560x1440 Artboard */}
+        {/* Transformed 2560x1440 Artboard (pinned to center independent of off-canvas elements) */}
         <div
           style={{
-            position: 'relative',
+            position: 'absolute',
+            left: '50%',
+            top: '50%',
             width: CANVAS_WIDTH,
             height: CANVAS_HEIGHT,
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             transformOrigin: 'center center',
             boxShadow: '0 24px 80px rgba(0,0,0,0.55)',
             flexShrink: 0,
@@ -3815,8 +3885,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                           <div style={{ ...handleStyle(nw.top, nw.left, bgModDown ? 'move' : 'nwse-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(ev) => startResize(ev, 'nw')} />
                           <div style={{ ...handleStyle(n.top, n.left, bgModDown ? 'ew-resize' : 'ns-resize'), pointerEvents: 'auto' }} title={edgeSkewTitle} onMouseDown={(ev) => startResize(ev, 'n')} />
                           <div style={{ ...handleStyle(ne.top, ne.left, bgModDown ? 'move' : 'nesw-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(ev) => startResize(ev, 'ne')} />
-                          <div style={{ ...handleStyle(w.top, w.left, 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(ev) => startResize(ev, 'w')} />
-                          <div style={{ ...handleStyle(e.top, e.left, 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(ev) => startResize(ev, 'e')} />
+                          <div style={{ ...handleStyle(w.top, w.left, 'ew-resize'), pointerEvents: 'auto' }} title={isTextLayer ? tr('드래그: 텍스트 폭 조절 (자동 줄바꿈)', 'Drag: resize text width (auto wrap)') : undefined} onMouseDown={(ev) => startResize(ev, 'w')} />
+                          <div style={{ ...handleStyle(e.top, e.left, 'ew-resize'), pointerEvents: 'auto' }} title={isTextLayer ? tr('드래그: 텍스트 폭 조절 (자동 줄바꿈)', 'Drag: resize text width (auto wrap)') : undefined} onMouseDown={(ev) => startResize(ev, 'e')} />
                           <div style={{ ...handleStyle(sw.top, sw.left, bgModDown ? 'move' : 'nesw-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(ev) => startResize(ev, 'sw')} />
                           <div style={{ ...handleStyle(s.top, s.left, bgModDown ? 'ew-resize' : 'ns-resize'), pointerEvents: 'auto' }} title={edgeSkewTitle} onMouseDown={(ev) => startResize(ev, 's')} />
                           <div style={{ ...handleStyle(se.top, se.left, bgModDown ? 'move' : 'nwse-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(ev) => startResize(ev, 'se')} />
@@ -3827,8 +3897,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                         <div style={{ ...handleStyle('0%', '0%', isTextLayer && bgModDown ? 'move' : 'nwse-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(e) => startResize(e, 'nw')} />
                         <div style={{ ...handleStyle('0%', '50%', isTextLayer && bgModDown ? 'ew-resize' : 'ns-resize'), pointerEvents: 'auto' }} title={edgeSkewTitle} onMouseDown={(e) => startResize(e, 'n')} />
                         <div style={{ ...handleStyle('0%', '100%', isTextLayer && bgModDown ? 'move' : 'nesw-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(e) => startResize(e, 'ne')} />
-                        <div style={{ ...handleStyle('50%', '0%', 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'w')} />
-                        <div style={{ ...handleStyle('50%', '100%', 'ew-resize'), pointerEvents: 'auto' }} onMouseDown={(e) => startResize(e, 'e')} />
+                        <div style={{ ...handleStyle('50%', '0%', 'ew-resize'), pointerEvents: 'auto' }} title={isTextLayer ? tr('드래그: 텍스트 폭 조절 (자동 줄바꿈)', 'Drag: resize text width (auto wrap)') : undefined} onMouseDown={(e) => startResize(e, 'w')} />
+                        <div style={{ ...handleStyle('50%', '100%', 'ew-resize'), pointerEvents: 'auto' }} title={isTextLayer ? tr('드래그: 텍스트 폭 조절 (자동 줄바꿈)', 'Drag: resize text width (auto wrap)') : undefined} onMouseDown={(e) => startResize(e, 'e')} />
                         <div style={{ ...handleStyle('100%', '0%', isTextLayer && bgModDown ? 'move' : 'nesw-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(e) => startResize(e, 'sw')} />
                         <div style={{ ...handleStyle('100%', '50%', isTextLayer && bgModDown ? 'ew-resize' : 'ns-resize'), pointerEvents: 'auto' }} title={edgeSkewTitle} onMouseDown={(e) => startResize(e, 's')} />
                         <div style={{ ...handleStyle('100%', '100%', isTextLayer && bgModDown ? 'move' : 'nwse-resize'), pointerEvents: 'auto' }} title={cornerTitle} onMouseDown={(e) => startResize(e, 'se')} />
@@ -4245,24 +4315,40 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                 ref={(el) => {
                   if (el && inlineEditSelectAllRef.current) {
                     inlineEditSelectAllRef.current = false;
-                    el.focus();
+                    el.focus({ preventScroll: true });
                     el.select();
                   }
                 }}
                 value={l.props.text}
                 onMouseDown={(e) => e.stopPropagation()}
+                onPaste={() => {
+                  inlinePasteRef.current = true;
+                }}
                 onChange={(e) => {
                   const nextText = e.target.value;
+                  const isPaste = inlinePasteRef.current;
+                  inlinePasteRef.current = false;
                   if (!inlineEditDirtyRef.current) {
                     onCommitHistory();
                     inlineEditDirtyRef.current = true;
                   }
-                  const bounds = computeAutoTextBounds(l, nextText, l.props.style, { shrinkWidth: true });
+                  const bounds = computeAutoTextBounds(l, nextText, l.props.style, {
+                    shrinkWidth: true,
+                    clampToCanvas: true,
+                    isPaste,
+                  });
                   onUpdateLayer(
                     l.id,
                     {
-                      ...bounds,
-                      props: { ...l.props, text: nextText },
+                      x: bounds.x,
+                      y: bounds.y,
+                      width: bounds.width,
+                      height: bounds.height,
+                      props: {
+                        ...l.props,
+                        text: nextText,
+                        ...(bounds.autoWrap !== undefined ? { autoWrap: bounds.autoWrap } : {}),
+                      },
                     },
                     false
                   );
@@ -4312,7 +4398,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                   letterSpacing: `${l.props.style.letterSpacing}px`,
                   textAlign: l.props.style.align,
                   textAlignLast: l.props.style.align === 'justify' ? 'justify' : undefined,
-                  whiteSpace: 'pre',
+                  whiteSpace: l.props.autoWrap ? 'pre-wrap' : 'pre',
+                  overflowWrap: l.props.autoWrap ? 'break-word' : undefined,
                   overflow: 'hidden',
                   boxSizing: 'border-box',
                   padding: `${padY / 2}px ${padX / 2}px`,
@@ -4894,6 +4981,10 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           const canUngroup =
             Boolean(onUngroupSelected) &&
             doc.layers.some((l) => selectedIds.includes(l.id) && Boolean(l.groupId));
+          const canSetClipMask = selectedIds.length >= 2 && Boolean(onSetClippingMask);
+          const canReleaseClipMask =
+            Boolean(onReleaseClippingMask) &&
+            doc.layers.some((l) => selectedIds.includes(l.id) && (Boolean(l.clipMaskId) || Boolean(l.isClipMaskBase)));
           return (
             <div
               ref={contextMenuRef}
@@ -4901,7 +4992,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
               style={{ left: contextMenu.x, top: contextMenu.y }}
               onMouseDown={(e) => e.stopPropagation()}
             >
-              {(canGroup || canUngroup) && (
+              {(canGroup || canUngroup || canSetClipMask || canReleaseClipMask) && (
                 <>
                   {canGroup && (
                     <button
@@ -4925,6 +5016,30 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                       }}
                     >
                       <Ungroup size={13} /> {tr('그룹 해제', 'Ungroup')}
+                    </button>
+                  )}
+                  {canSetClipMask && (
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      onClick={() => {
+                        onSetClippingMask?.();
+                        setContextMenu(null);
+                      }}
+                    >
+                      <Layers size={13} /> {tr('클리핑 마스크 설정', 'Set Clipping Mask')}
+                    </button>
+                  )}
+                  {canReleaseClipMask && (
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      onClick={() => {
+                        onReleaseClippingMask?.();
+                        setContextMenu(null);
+                      }}
+                    >
+                      <Layers size={13} /> {tr('클리핑 마스크 해제', 'Release Clipping Mask')}
                     </button>
                   )}
                   <div className="context-menu-divider" />
@@ -5049,8 +5164,64 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                 <Upload size={13} /> {tr('이미지 불러오기', 'Import Image')}
               </button>
               {(showSetBg || hasBgImg) && <div className="context-menu-divider" />}
-              {showSetBg && targetLayer && (
+              {targetLayer && (targetLayer.type === 'image' || targetLayer.type === 'clipart') && targetLayer.props.src.startsWith('data:image/svg+xml') && (
                 <>
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onOpenVectorEdit?.(targetLayer.id);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <PenTool size={13} /> {tr('벡터 패스 · 색상 편집', 'Edit Vector Paths & Colors')}
+                  </button>
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onDecomposeSvg?.(targetLayer.id);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Ungroup size={13} /> {tr('SVG 요소별 레이어 분해', 'Split SVG to Layers')}
+                  </button>
+                  <div className="context-menu-divider" />
+                </>
+              )}
+              {targetLayer?.type === 'image' && (
+                <>
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onCommitHistory();
+                      onUpdateLayer(
+                        targetLayer.id,
+                        { props: { ...targetLayer.props, flipX: !targetLayer.props.flipX } },
+                        true
+                      );
+                      setContextMenu(null);
+                    }}
+                  >
+                    <FlipHorizontal size={13} /> {tr('좌우 반전', 'Flip Horizontal')}
+                  </button>
+                  <button
+                    type="button"
+                    className="context-menu-item"
+                    onClick={() => {
+                      onCommitHistory();
+                      onUpdateLayer(
+                        targetLayer.id,
+                        { props: { ...targetLayer.props, flipY: !targetLayer.props.flipY } },
+                        true
+                      );
+                      setContextMenu(null);
+                    }}
+                  >
+                    <FlipVertical size={13} /> {tr('상하 반전', 'Flip Vertical')}
+                  </button>
+                  <div className="context-menu-divider" />
                   <button
                     type="button"
                     className="context-menu-item"
@@ -5095,6 +5266,64 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
                   <ImageMinus size={13} /> {tr('배경에서 빼기', 'Detach from Background')}
                 </button>
               )}
+              {targetLayer && onMoveLayerOrder && (() => {
+                const layerIdx = doc.layers.findIndex((l) => l.id === targetLayer.id);
+                const isTop = layerIdx >= doc.layers.length - 1;
+                const isBottom = layerIdx <= 0;
+                return (
+                  <>
+                    <div className="context-menu-divider" />
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      disabled={isTop}
+                      style={isTop ? { opacity: 0.4, cursor: 'default' } : undefined}
+                      onClick={() => {
+                        onMoveLayerOrder(targetLayer.id, 'top');
+                        setContextMenu(null);
+                      }}
+                    >
+                      <ArrowUpToLine size={13} /> {tr('맨 위로', 'Bring to Front')}
+                    </button>
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      disabled={isTop}
+                      style={isTop ? { opacity: 0.4, cursor: 'default' } : undefined}
+                      onClick={() => {
+                        onMoveLayerOrder(targetLayer.id, 'up');
+                        setContextMenu(null);
+                      }}
+                    >
+                      <ArrowUp size={13} /> {tr('위로', 'Bring Forward')}
+                    </button>
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      disabled={isBottom}
+                      style={isBottom ? { opacity: 0.4, cursor: 'default' } : undefined}
+                      onClick={() => {
+                        onMoveLayerOrder(targetLayer.id, 'down');
+                        setContextMenu(null);
+                      }}
+                    >
+                      <ArrowDown size={13} /> {tr('아래로', 'Send Backward')}
+                    </button>
+                    <button
+                      type="button"
+                      className="context-menu-item"
+                      disabled={isBottom}
+                      style={isBottom ? { opacity: 0.4, cursor: 'default' } : undefined}
+                      onClick={() => {
+                        onMoveLayerOrder(targetLayer.id, 'bottom');
+                        setContextMenu(null);
+                      }}
+                    >
+                      <ArrowDownToLine size={13} /> {tr('맨 아래로', 'Send to Back')}
+                    </button>
+                  </>
+                );
+              })()}
               {targetLayer && <div className="context-menu-divider" />}
               {targetLayer && (
                 <>

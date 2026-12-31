@@ -1,14 +1,15 @@
-import type {
-  BannerDocument,
-  CanvasLayer,
-  ClipartLayerProps,
-  GradientConfig,
-  ImageLayerProps,
-  Point,
-  ShadowStyle,
-  ShapeLayerProps,
-  TextLayerProps,
-  TextStyleConfig,
+import {
+  CANVAS_WIDTH,
+  type BannerDocument,
+  type CanvasLayer,
+  type ClipartLayerProps,
+  type GradientConfig,
+  type ImageLayerProps,
+  type Point,
+  type ShadowStyle,
+  type ShapeLayerProps,
+  type TextLayerProps,
+  type TextStyleConfig,
 } from '../types/editor';
 import { applyAdjustmentsToCanvas, hasNonDefaultPixelAdjustments } from './imageAdjust';
 import { hasShapeImageAdjustments, processShapeImageToCanvas } from './shapeImageAdjust';
@@ -47,6 +48,110 @@ function getCheckerTile(): HTMLCanvasElement {
   return checkerTileCanvas;
 }
 
+const svgNormalizedCache = new Map<string, string>();
+
+function parseSvgLength(raw: string | null): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.endsWith('%')) return null;
+  const m = trimmed.match(/^([+-]?\d*\.?\d+(?:e[+-]?\d+)?)\s*(px|pt|pc|mm|cm|in)?$/i);
+  if (!m) return null;
+  const val = parseFloat(m[1]);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  const unit = (m[2] || 'px').toLowerCase();
+  const mult =
+    unit === 'pt'
+      ? 96 / 72
+      : unit === 'pc'
+        ? 16
+        : unit === 'mm'
+          ? 96 / 25.4
+          : unit === 'cm'
+            ? 96 / 2.54
+            : unit === 'in'
+              ? 96
+              : 1;
+  return val * mult;
+}
+
+export function normalizeSvgDataUrl(dataUrl: string): string {
+  if (!dataUrl.startsWith('data:image/svg+xml')) return dataUrl;
+  const cached = svgNormalizedCache.get(dataUrl);
+  if (cached) return cached;
+  if (typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') return dataUrl;
+
+  try {
+    let svgText = '';
+    if (dataUrl.includes(';base64,')) {
+      const b64 = dataUrl.split(';base64,')[1] || '';
+      const bin = atob(b64.replace(/\s+/g, ''));
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      svgText = new TextDecoder('utf-8').decode(bytes);
+    } else {
+      const comma = dataUrl.indexOf(',');
+      if (comma < 0) return dataUrl;
+      svgText = decodeURIComponent(dataUrl.slice(comma + 1));
+    }
+
+    const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+    if (doc.querySelector('parsererror')) return dataUrl;
+    const svg = doc.documentElement;
+    if (!svg || svg.tagName.toLowerCase() !== 'svg') return dataUrl;
+
+    if (!svg.getAttribute('xmlns')) {
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    }
+
+    let vbW: number | null = null;
+    let vbH: number | null = null;
+    const vbAttr = svg.getAttribute('viewBox');
+    if (vbAttr) {
+      const parts = vbAttr.trim().split(/[\s,]+/).map(Number);
+      if (parts.length === 4 && parts.every(Number.isFinite) && parts[2] > 0 && parts[3] > 0) {
+        vbW = parts[2];
+        vbH = parts[3];
+      }
+    }
+
+    const attrW = parseSvgLength(svg.getAttribute('width'));
+    const attrH = parseSvgLength(svg.getAttribute('height'));
+
+    if (vbW === null || vbH === null) {
+      if (attrW && attrH) {
+        vbW = attrW;
+        vbH = attrH;
+        svg.setAttribute('viewBox', `0 0 ${vbW} ${vbH}`);
+      } else {
+        return dataUrl;
+      }
+    }
+
+    const maxSide = Math.max(vbW, vbH);
+    const scale = maxSide < 1024 ? 1024 / maxSide : maxSide > 2048 ? 2048 / maxSide : 1;
+    const outW = Number((vbW * scale).toFixed(2));
+    const outH = Number((vbH * scale).toFixed(2));
+    svg.setAttribute('width', String(outW));
+    svg.setAttribute('height', String(outH));
+
+    const par = svg.getAttribute('preserveAspectRatio');
+    if (!par || par.toLowerCase().includes('slice')) {
+      svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    }
+
+    const serialized = new XMLSerializer().serializeToString(svg);
+    const utf8Bytes = new TextEncoder().encode(serialized);
+    let bin = '';
+    for (let i = 0; i < utf8Bytes.length; i += 0x8000) {
+      bin += String.fromCharCode(...utf8Bytes.subarray(i, i + 0x8000));
+    }
+    const normalized = `data:image/svg+xml;base64,${btoa(bin)}`;
+    svgNormalizedCache.set(dataUrl, normalized);
+    return normalized;
+  } catch {
+    return dataUrl;
+  }
+}
+
 export function getLoadedImage(src: string, onLoad?: () => void): HTMLImageElement | null {
   const existing = imageCache.get(src);
   if (existing) {
@@ -59,7 +164,7 @@ export function getLoadedImage(src: string, onLoad?: () => void): HTMLImageEleme
   img.onload = () => {
     onLoad?.();
   };
-  img.src = src;
+  img.src = src.startsWith('data:image/svg+xml') ? normalizeSvgDataUrl(src) : src;
   imageCache.set(src, img);
   return img.complete && img.naturalWidth > 0 ? img : null;
 }
@@ -99,6 +204,10 @@ function setBoundedCache<T>(map: Map<string, T>, key: string, value: T) {
 let shadowSilCanvas: HTMLCanvasElement | null = null;
 let shadowOutCanvas: HTMLCanvasElement | null = null;
 let shadowMaskCanvas: HTMLCanvasElement | null = null;
+let shadowTiltCanvas: HTMLCanvasElement | null = null;
+let shadowSliceCanvas: HTMLCanvasElement | null = null;
+let shadowPerspCanvas: HTMLCanvasElement | null = null;
+let shadowWarpCanvas: HTMLCanvasElement | null = null;
 let textStrokeCanvas: HTMLCanvasElement | null = null;
 
 function ensureShadowCanvas(ref: HTMLCanvasElement | null, w: number, h: number): HTMLCanvasElement {
@@ -119,10 +228,29 @@ function getShadowSpread(shadow: ShadowStyle): number {
 
 interface ShadowRenderParams {
   rgbaColor: string;
+  r?: number;
+  g?: number;
+  b?: number;
+  alpha?: number;
   blur: number;
   localDx: number;
   localDy: number;
   spread: number;
+  tiltEnabled?: boolean;
+  tiltX?: number;
+  tiltY?: number;
+  tiltScale?: number;
+  tiltGradientEnabled?: boolean;
+  tiltGradientStart?: number;
+  tiltGradientEnd?: number;
+  tiltGradientColorEnd?: string;
+  tiltBlurFalloff?: number;
+  tiltPivotX?: number;
+  tiltPivotY?: number;
+  tiltOffsetX?: number;
+  tiltOffsetY?: number;
+  tiltSpreadStart?: number;
+  tiltSpread?: number;
 }
 
 function resolveShadowParams(
@@ -157,10 +285,29 @@ function resolveShadowParams(
 
   return {
     rgbaColor: rgbaToCss({ r: parsed.r, g: parsed.g, b: parsed.b, a: finalAlpha }),
+    r: parsed.r,
+    g: parsed.g,
+    b: parsed.b,
+    alpha: finalAlpha,
     blur: Math.max(0, activeBlur),
     localDx,
     localDy,
     spread,
+    tiltEnabled: shadow.mode === 'directional' && Boolean(shadow.tiltEnabled),
+    tiltX: shadow.tiltX ?? 0,
+    tiltY: shadow.tiltY ?? 0,
+    tiltScale: clamp(shadow.tiltScale ?? 1, 0.1, 4.0),
+    tiltGradientEnabled: shadow.tiltGradientEnabled ?? true,
+    tiltGradientStart: clamp(shadow.tiltGradientStart ?? 100, 0, 100),
+    tiltGradientEnd: clamp(shadow.tiltGradientEnd ?? 0, 0, 100),
+    tiltGradientColorEnd: shadow.tiltGradientColorEnd,
+    tiltBlurFalloff: Math.max(0, Math.min(60, shadow.tiltBlurFalloff ?? 0)),
+    tiltPivotX: clamp(shadow.tiltPivotX ?? 50, 0, 100),
+    tiltPivotY: clamp(shadow.tiltPivotY ?? 100, 0, 100),
+    tiltOffsetX: shadow.tiltOffsetX ?? 0,
+    tiltOffsetY: shadow.tiltOffsetY ?? 0,
+    tiltSpreadStart: clamp(shadow.tiltSpreadStart ?? 1, 0.2, 3.0),
+    tiltSpread: clamp(shadow.tiltSpread ?? 1, 0.2, 3.0),
   };
 }
 
@@ -198,6 +345,251 @@ function drawKnockedOutShadow(
   sctx.translate(offW / 2 - centerX, offH / 2 - centerY);
   drawCaster(sctx);
   sctx.restore();
+
+  // Z-axis tilted shadow path (supports front/back/left/right tilt, linear gradient, progressive distance blur)
+  const tiltX = params.tiltX ?? 0;
+  const tiltY = params.tiltY ?? 0;
+  const tiltScale = params.tiltScale ?? 1;
+  if (params.tiltEnabled && (Math.abs(tiltX) > 0.1 || Math.abs(tiltY) > 0.1)) {
+    const normX = clamp(tiltX / 80, -1, 1);
+    const normY = clamp(tiltY / 80, -1, 1);
+    const baseScaleY =
+      Math.abs(tiltY) < 1
+        ? 0.65
+        : (normY >= 0 ? 1 : -1) * Math.max(0.2, Math.abs(normY) * 1.15);
+    const baseSkewX = -normX * 1.65;
+    const scaleY = baseScaleY * tiltScale;
+    const skewX = baseSkewX * tiltScale;
+    const tiltSpreadStart = clamp(params.tiltSpreadStart ?? 1, 0.2, 3.0);
+    const tiltSpreadEnd = clamp(params.tiltSpread ?? 1, 0.2, 3.0);
+    const pivotX = clamp((params.tiltPivotX ?? 50) / 100, 0, 1);
+    const pivotY = clamp((params.tiltPivotY ?? 100) / 100, 0, 1);
+    const tiltOffsetX = params.tiltOffsetX ?? 0;
+    const tiltOffsetY = params.tiltOffsetY ?? 0;
+    const drawDx = params.localDx + tiltOffsetX;
+    const drawDy = params.localDy + tiltOffsetY;
+
+    const distUp = contentH * pivotY;
+    const distDown = contentH * (1 - pivotY);
+    const castDist = distUp >= distDown ? distUp : -distDown;
+    const castVecX = -castDist * skewX;
+    const castVecY = -castDist * scaleY;
+    const castLen = Math.max(1, Math.hypot(castVecX, castVecY));
+    const castAngle = Math.atan2(castVecY, castVecX) - Math.PI / 2;
+    const needsPerspective =
+      Math.abs(tiltSpreadStart - 1) >= 0.01 || Math.abs(tiltSpreadEnd - 1) >= 0.01;
+
+    const falloff = Math.max(0, params.tiltBlurFalloff ?? 0);
+    const maxBlur = blur + falloff;
+    const projectedH = Math.max(1, Math.abs(contentH * scaleY));
+    const skewReach = Math.abs(skewX * contentH);
+    const maxDim = Math.max(contentW, contentH);
+    const spreadReach = Math.max(0, (Math.max(tiltSpreadStart, tiltSpreadEnd) - 1) * maxDim * 0.65);
+    const diagReach = Math.ceil(castLen + maxDim * 0.65);
+    const padX = Math.ceil(spread + maxBlur * 2.2 + (needsPerspective ? Math.max(skewReach, diagReach * 0.75) : skewReach) + spreadReach + 48);
+    const padY = Math.ceil(spread + maxBlur * 2.2 + (needsPerspective ? Math.max(projectedH, diagReach) : projectedH) + 48);
+    const tiltW = Math.min(4096, Math.max(1, Math.ceil(contentW + padX * 2)));
+    const tiltH = Math.min(4096, Math.max(1, Math.ceil(contentH + padY * 2)));
+    const anchorX = tiltW / 2;
+    const anchorY = tiltH / 2;
+
+    shadowTiltCanvas = ensureShadowCanvas(shadowTiltCanvas, tiltW, tiltH);
+    const tctx = shadowTiltCanvas.getContext('2d');
+    if (!tctx) return;
+    tctx.clearRect(0, 0, tiltW, tiltH);
+
+    // Solid silhouette coordinates of object hinge (default bottom-center: pivotX=0.5, pivotY=1.0)
+    const silHingeX = offW / 2 - contentW / 2 + contentW * pivotX;
+    const silHingeY = offH / 2 - contentH / 2 + contentH * pivotY;
+    const localPivotX = centerX - contentW / 2 + contentW * pivotX;
+    const localPivotY = centerY - contentH / 2 + contentH * pivotY;
+
+    // Pre-render the tilted silhouette aligned to +Y, then warp into a single seamless solid silhouette (NO blur per strip!)
+    if (needsPerspective) {
+      shadowPerspCanvas = ensureShadowCanvas(shadowPerspCanvas, tiltW, tiltH);
+      shadowWarpCanvas = ensureShadowCanvas(shadowWarpCanvas, tiltW, tiltH);
+      const pctx = shadowPerspCanvas.getContext('2d');
+      const wctx = shadowWarpCanvas.getContext('2d');
+      if (pctx && wctx) {
+        pctx.clearRect(0, 0, tiltW, tiltH);
+        pctx.save();
+        pctx.translate(anchorX, anchorY);
+        pctx.rotate(-castAngle);
+        pctx.transform(1, 0, skewX, scaleY, 0, 0);
+        pctx.drawImage(shadowSilCanvas!, -silHingeX, -silHingeY);
+        pctx.restore();
+
+        wctx.clearRect(0, 0, tiltW, tiltH);
+        wctx.save();
+        wctx.translate(anchorX, anchorY);
+        wctx.rotate(castAngle);
+        const stripStep = castLen > 1400 ? 2 : 1;
+        const yMin = Math.max(0, Math.floor(anchorY - maxDim));
+        const yMax = Math.min(tiltH, Math.ceil(anchorY + castLen + maxDim));
+        for (let sy = yMin; sy < yMax; sy += stripStep) {
+          const sh = Math.min(stripStep, yMax - sy);
+          const relY = sy + sh * 0.5 - anchorY;
+          const t = clamp(relY / castLen, 0, 1);
+          const rowScaleX = tiltSpreadStart + (tiltSpreadEnd - tiltSpreadStart) * t;
+          const rowDrawW = tiltW * rowScaleX;
+          wctx.drawImage(
+            shadowPerspCanvas,
+            0,
+            sy,
+            tiltW,
+            sh,
+            -anchorX * rowScaleX,
+            sy - anchorY,
+            rowDrawW,
+            sh + 0.5
+          );
+        }
+        wctx.restore();
+      }
+    }
+
+    const drawTiltedWithBlur = (targetCtx: CanvasRenderingContext2D, blurRadius: number, colorCss: string) => {
+      targetCtx.save();
+      targetCtx.shadowColor = colorCss;
+      targetCtx.shadowBlur = blurRadius;
+      targetCtx.shadowOffsetX = tiltW * 2;
+      targetCtx.shadowOffsetY = 0;
+
+      if (!needsPerspective || !shadowWarpCanvas) {
+        targetCtx.translate(anchorX - tiltW * 2, anchorY);
+        targetCtx.transform(1, 0, skewX, scaleY, 0, 0);
+        targetCtx.drawImage(shadowSilCanvas!, -silHingeX, -silHingeY);
+      } else {
+        targetCtx.drawImage(shadowWarpCanvas, -tiltW * 2, 0);
+      }
+      targetCtx.restore();
+    };
+
+    const baseR = params.r ?? 0;
+    const baseG = params.g ?? 0;
+    const baseB = params.b ?? 0;
+    const baseAlpha = params.alpha ?? 1;
+    const solidColor = rgbaToCss({ r: baseR, g: baseG, b: baseB, a: 1 });
+    const xStart = anchorX;
+    const xEnd = anchorX + castVecX;
+    const yStart = anchorY;
+    const yEnd = anchorY + castVecY;
+
+    if (falloff <= 0.5) {
+      drawTiltedWithBlur(tctx, blur, solidColor);
+    } else {
+      // Composite 6 smoothly overlapping blur bands along the cast direction (t = 0 near -> t = 1 far)
+      const steps = 6;
+      shadowSliceCanvas = ensureShadowCanvas(shadowSliceCanvas, tiltW, tiltH);
+      const slctx = shadowSliceCanvas.getContext('2d');
+      if (slctx) {
+        const dxSpan = xEnd - xStart;
+        const dySpan = yEnd - yStart;
+        for (let i = 0; i < steps; i++) {
+          const t = i / (steps - 1);
+          const bandBlur = blur + falloff * t * t;
+          slctx.clearRect(0, 0, tiltW, tiltH);
+          drawTiltedWithBlur(slctx, bandBlur, solidColor);
+
+          // Linear band mask peaking at t with smooth fade into neighbor bands along the cast vector
+          const t0 = Math.max(0, (i - 1) / (steps - 1));
+          const t1 = Math.min(1, (i + 1) / (steps - 1));
+          const gx0 = xStart + dxSpan * t0;
+          const gy0 = yStart + dySpan * t0;
+          const gx1 = xStart + dxSpan * t1;
+          const gy1 = yStart + dySpan * t1;
+          const grad = slctx.createLinearGradient(gx0, gy0, gx1, gy1);
+          const peakPos = t1 > t0 ? clamp((t - t0) / (t1 - t0), 0, 1) : 0.5;
+          if (i === 0) {
+            grad.addColorStop(0, 'rgba(0,0,0,1)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+          } else if (i === steps - 1) {
+            grad.addColorStop(0, 'rgba(0,0,0,0)');
+            grad.addColorStop(1, 'rgba(0,0,0,1)');
+          } else {
+            grad.addColorStop(0, 'rgba(0,0,0,0)');
+            grad.addColorStop(peakPos, 'rgba(0,0,0,1)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+          }
+          slctx.save();
+          slctx.globalCompositeOperation = 'destination-in';
+          slctx.fillStyle = grad;
+          slctx.fillRect(0, 0, tiltW, tiltH);
+          slctx.restore();
+
+          tctx.save();
+          tctx.globalCompositeOperation = 'lighter';
+          tctx.drawImage(shadowSliceCanvas, 0, 0);
+          tctx.restore();
+        }
+      } else {
+        drawTiltedWithBlur(tctx, blur + falloff * 0.5, solidColor);
+      }
+    }
+
+    // Apply linear gradient fade / color shift along the cast direction
+    if (params.tiltGradientEnabled) {
+      const startA = clamp(((params.tiltGradientStart ?? 100) / 100) * baseAlpha, 0, 1);
+      const endA = clamp(((params.tiltGradientEnd ?? 0) / 100) * baseAlpha, 0, 1);
+      const g = tctx.createLinearGradient(xStart, yStart, xEnd, yEnd);
+      if (params.tiltGradientColorEnd) {
+        const endC = parseColor(params.tiltGradientColorEnd);
+        g.addColorStop(0, rgbaToCss({ r: baseR, g: baseG, b: baseB, a: startA }));
+        g.addColorStop(1, rgbaToCss({ r: endC.r, g: endC.g, b: endC.b, a: endA }));
+        tctx.save();
+        tctx.globalCompositeOperation = 'source-in';
+        tctx.fillStyle = g;
+        tctx.fillRect(0, 0, tiltW, tiltH);
+        tctx.restore();
+      } else {
+        g.addColorStop(0, `rgba(0,0,0,${startA})`);
+        g.addColorStop(1, `rgba(0,0,0,${endA})`);
+        tctx.save();
+        tctx.globalCompositeOperation = 'destination-in';
+        tctx.fillStyle = g;
+        tctx.fillRect(0, 0, tiltW, tiltH);
+        tctx.restore();
+      }
+    } else if (baseAlpha < 1) {
+      tctx.save();
+      tctx.globalCompositeOperation = 'destination-in';
+      tctx.fillStyle = `rgba(0,0,0,${baseAlpha})`;
+      tctx.fillRect(0, 0, tiltW, tiltH);
+      tctx.restore();
+    }
+
+    // Knock out object's own footprint so semi-transparent objects aren't darkened
+    let maskCanvas: HTMLCanvasElement = shadowSilCanvas;
+    if (drawKnockout) {
+      shadowMaskCanvas = ensureShadowCanvas(shadowMaskCanvas, offW, offH);
+      const mctx = shadowMaskCanvas.getContext('2d');
+      if (mctx) {
+        mctx.clearRect(0, 0, offW, offH);
+        mctx.save();
+        mctx.translate(offW / 2 - centerX, offH / 2 - centerY);
+        drawKnockout(mctx);
+        mctx.restore();
+        maskCanvas = shadowMaskCanvas;
+      }
+    }
+    tctx.save();
+    tctx.globalCompositeOperation = 'destination-out';
+    tctx.drawImage(maskCanvas, anchorX - silHingeX - drawDx, anchorY - silHingeY - drawDy);
+    tctx.restore();
+
+    ctx.drawImage(
+      shadowTiltCanvas,
+      0,
+      0,
+      tiltW,
+      tiltH,
+      localPivotX - anchorX + drawDx,
+      localPivotY - anchorY + drawDy,
+      tiltW,
+      tiltH
+    );
+    return;
+  }
 
   // 2. Cast pure native shadowBlur into right half [offW, 2*offW] (WebKit-safe, no culling)
   octx.clearRect(0, 0, offW * 2, offH);
@@ -351,6 +743,7 @@ function drawBackground(
       const cy = height / 2 + (bgImg.offsetY ?? 0);
       const rotRad = ((bgImg.rotation ?? 0) * Math.PI) / 180;
 
+      const isFullBgCrop = crop.x <= 0.001 && crop.y <= 0.001 && crop.w >= 0.999 && crop.h >= 0.999;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, width, height);
@@ -359,7 +752,11 @@ function drawBackground(
       ctx.translate(cx, cy);
       if (rotRad !== 0) ctx.rotate(rotRad);
       ctx.scale(bgImg.flipX ? -1 : 1, bgImg.flipY ? -1 : 1);
-      ctx.drawImage(source, sx, sy, sw, sh, -drawW / 2, -drawH / 2, drawW, drawH);
+      if (isFullBgCrop) {
+        ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+      } else {
+        ctx.drawImage(source, sx, sy, sw, sh, -drawW / 2, -drawH / 2, drawW, drawH);
+      }
       ctx.restore();
     }
   }
@@ -402,6 +799,20 @@ function drawImageLayer(
   const dx = -layer.width / 2;
   const dy = -layer.height / 2;
 
+  const isFullCrop =
+    props.crop.x <= 0.001 &&
+    props.crop.y <= 0.001 &&
+    props.crop.w >= 0.999 &&
+    props.crop.h >= 0.999;
+  const drawSourceTo = (target: CanvasRenderingContext2D, tx: number, ty: number) => {
+    // Use 5-arg drawImage when uncropped to avoid WebKit/WKWebView SVG source-rect clipping bugs
+    if (isFullCrop) {
+      target.drawImage(source, tx, ty, layer.width, layer.height);
+    } else {
+      target.drawImage(source, sx, sy, sw, sh, tx, ty, layer.width, layer.height);
+    }
+  };
+
   const shadowParams = resolveShadowParams(props.shadow, layer.rotation, props.flipX, props.flipY);
   if (shadowParams) {
     const drawImageClipped = (target: CanvasRenderingContext2D, ox = 0, oy = 0) => {
@@ -410,7 +821,7 @@ function drawImageLayer(
         roundRectPath(target, dx + ox, dy + oy, layer.width, layer.height, props.border.radius);
         target.clip();
       }
-      target.drawImage(source, sx, sy, sw, sh, dx + ox, dy + oy, layer.width, layer.height);
+      drawSourceTo(target, dx + ox, dy + oy);
       target.restore();
     };
     const drawKnockout = (mctx: CanvasRenderingContext2D) => {
@@ -450,7 +861,7 @@ function drawImageLayer(
     roundRectPath(ctx, dx, dy, layer.width, layer.height, props.border.radius);
     ctx.clip();
   }
-  ctx.drawImage(source, sx, sy, sw, sh, dx, dy, layer.width, layer.height);
+  drawSourceTo(ctx, dx, dy);
   ctx.restore();
 
   if (props.border.enabled && props.border.width > 0) {
@@ -1260,11 +1671,89 @@ export function getTextBoxPadding(style: TextStyleConfig): { padX: number; padY:
   return { padX, padY };
 }
 
+function measureTextWidth(ctx: CanvasRenderingContext2D, text: string, letterSpacing: number): number {
+  if (!letterSpacing) return ctx.measureText(text).width;
+  const chars = Array.from(text);
+  let w = 0;
+  for (let i = 0; i < chars.length; i++) {
+    w += ctx.measureText(chars[i]).width + (i < chars.length - 1 ? letterSpacing : 0);
+  }
+  return w;
+}
+
+export function wrapTextLines(
+  text: string,
+  style: TextStyleConfig,
+  maxContentWidth: number
+): string[] {
+  const paragraphs = (text || '').split('\n');
+  if (maxContentWidth <= 0 || typeof document === 'undefined') return paragraphs;
+  if (!measureCanvas) measureCanvas = document.createElement('canvas');
+  const ctx = measureCanvas.getContext('2d');
+  if (!ctx) return paragraphs;
+
+  const fontSpec = `${style.italic ? 'italic ' : ''}${style.fontWeight} ${style.fontSize}px "${style.fontFamily}", "Noto Sans KR", sans-serif`;
+  ctx.font = fontSpec;
+  const spacing = style.letterSpacing || 0;
+  const result: string[] = [];
+
+  for (const paragraph of paragraphs) {
+    if (!paragraph) {
+      result.push('');
+      continue;
+    }
+    const tokens = paragraph.match(/\s+|\S+/g) ?? [''];
+    let line = '';
+
+    for (const token of tokens) {
+      const candidate = line + token;
+      if (measureTextWidth(ctx, candidate, spacing) <= maxContentWidth) {
+        line = candidate;
+        continue;
+      }
+      if (/^\s+$/.test(token)) {
+        const trimmed = line.replace(/[ \t]+$/, '');
+        if (trimmed) result.push(trimmed);
+        line = '';
+        continue;
+      }
+      if (line.length > 0) {
+        const trimmed = line.replace(/[ \t]+$/, '');
+        if (trimmed) result.push(trimmed);
+        line = '';
+      }
+      if (measureTextWidth(ctx, token, spacing) <= maxContentWidth) {
+        line = token;
+        continue;
+      }
+      // Single long word / unbroken CJK run: wrap by character
+      const chars = Array.from(token);
+      for (const ch of chars) {
+        const next = line + ch;
+        if (line.length > 0 && measureTextWidth(ctx, next, spacing) > maxContentWidth) {
+          result.push(line);
+          line = ch;
+        } else {
+          line = next;
+        }
+      }
+    }
+    result.push(line.replace(/[ \t]+$/, ''));
+  }
+
+  return result.length > 0 ? result : [''];
+}
+
 export function measureTextLayerSize(
   text: string,
-  style: TextStyleConfig
+  style: TextStyleConfig,
+  options?: { maxWidth?: number }
 ): { width: number; height: number; lineHeightPx: number } {
-  const lines = (text || '').split('\n');
+  const { padX, padY } = getTextBoxPadding(style);
+  const lines =
+    options?.maxWidth !== undefined
+      ? wrapTextLines(text || '', style, Math.max(20, options.maxWidth - padX))
+      : (text || '').split('\n');
   const lineHeight = style.lineHeight || 1.2;
   const lineH = style.fontSize * lineHeight;
   const totalH = Math.max(1, lines.length) * lineH;
@@ -1276,19 +1765,10 @@ export function measureTextLayerSize(
     if (ctx) {
       const fontSpec = `${style.italic ? 'italic ' : ''}${style.fontWeight} ${style.fontSize}px "${style.fontFamily}", "Noto Sans KR", sans-serif`;
       ctx.font = fontSpec;
-      const measureLineWidth = (line: string) => {
-        if (!style.letterSpacing) return ctx.measureText(line).width;
-        let w = 0;
-        for (let i = 0; i < line.length; i++) {
-          w += ctx.measureText(line[i]).width + (i < line.length - 1 ? style.letterSpacing : 0);
-        }
-        return w;
-      };
-      maxLineW = Math.max(...lines.map(measureLineWidth), 40);
+      maxLineW = Math.max(...lines.map((line) => measureTextWidth(ctx, line, style.letterSpacing || 0)), 40);
     }
   }
 
-  const { padX, padY } = getTextBoxPadding(style);
   return {
     width: Math.max(120, Math.ceil(maxLineW + padX)),
     height: Math.max(Math.ceil(lineH + padY), Math.ceil(totalH + padY)),
@@ -1297,13 +1777,47 @@ export function measureTextLayerSize(
 }
 
 export function computeAutoTextBounds(
-  layer: { x: number; y: number; width: number; height: number },
+  layer: { x: number; y: number; width: number; height: number; props?: { autoWrap?: boolean } },
   text: string,
   style: TextStyleConfig,
-  options?: { minWidth?: number; shrinkWidth?: boolean }
-): { x: number; y: number; width: number; height: number } {
-  const measured = measureTextLayerSize(text, style);
+  options?: {
+    minWidth?: number;
+    shrinkWidth?: boolean;
+    autoWrap?: boolean;
+    clampToCanvas?: boolean;
+    canvasMargin?: number;
+    isPaste?: boolean;
+  }
+): { x: number; y: number; width: number; height: number; autoWrap?: boolean } {
   const minW = options?.minWidth ?? 120;
+  const margin = options?.canvasMargin ?? 40;
+  const maxCanvasW = CANVAS_WIDTH - margin * 2;
+  const isWrapped = options?.autoWrap ?? Boolean(layer.props?.autoWrap);
+
+  if (isWrapped) {
+    const nextW = options?.clampToCanvas
+      ? clamp(Math.max(minW, layer.width), minW, maxCanvasW)
+      : Math.max(minW, layer.width);
+    const wrapped = measureTextLayerSize(text, style, { maxWidth: nextW });
+    let nextX = layer.x;
+    if (style.align === 'center') {
+      nextX = layer.x + (layer.width - nextW) / 2;
+    } else if (style.align === 'right') {
+      nextX = layer.x + (layer.width - nextW);
+    }
+    if (options?.clampToCanvas) {
+      nextX = clamp(nextX, margin, Math.max(margin, CANVAS_WIDTH - margin - nextW));
+    }
+    return { x: nextX, y: layer.y, width: nextW, height: wrapped.height, autoWrap: true };
+  }
+
+  const measured = measureTextLayerSize(text, style);
+  if (options?.clampToCanvas && measured.width > maxCanvasW) {
+    const nextW = maxCanvasW;
+    const wrapped = measureTextLayerSize(text, style, { maxWidth: nextW });
+    return { x: margin, y: layer.y, width: nextW, height: wrapped.height, autoWrap: true };
+  }
+
   const nextW = options?.shrinkWidth
     ? Math.max(minW, measured.width)
     : Math.max(layer.width, minW, measured.width);
@@ -1314,6 +1828,9 @@ export function computeAutoTextBounds(
     nextX = layer.x + (layer.width - nextW) / 2;
   } else if (style.align === 'right') {
     nextX = layer.x + (layer.width - nextW);
+  }
+  if (options?.clampToCanvas && (options.isPaste || nextX < 0 || nextX + nextW > CANVAS_WIDTH)) {
+    nextX = clamp(nextX, margin, Math.max(margin, CANVAS_WIDTH - margin - nextW));
   }
 
   return { x: nextX, y: layer.y, width: nextW, height: nextH };
@@ -1354,7 +1871,10 @@ export function resolveTextShadow(st: TextStyleConfig): ResolvedTextShadow {
 function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer & { type: 'text' }) {
   const props: TextLayerProps = layer.props;
   const st = props.style;
-  const lines = (props.text || '').split('\n');
+  const { padX: totalBoxPadX } = getTextBoxPadding(st);
+  const lines = props.autoWrap
+    ? wrapTextLines(props.text || '', st, Math.max(20, layer.width - totalBoxPadX))
+    : (props.text || '').split('\n');
 
   const fontSpec = `${st.italic ? 'italic ' : ''}${st.fontWeight} ${st.fontSize}px "${st.fontFamily}", "Noto Sans KR", sans-serif`;
   ctx.font = fontSpec;
@@ -1364,14 +1884,7 @@ function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer 
   const totalH = lines.length * lineH;
 
   // Measure max line width for background box
-  const measureLineWidth = (line: string) => {
-    if (!st.letterSpacing) return ctx.measureText(line).width;
-    let w = 0;
-    for (let i = 0; i < line.length; i++) {
-      w += ctx.measureText(line[i]).width + (i < line.length - 1 ? st.letterSpacing : 0);
-    }
-    return w;
-  };
+  const measureLineWidth = (line: string) => measureTextWidth(ctx, line, st.letterSpacing || 0);
   const maxLineW = Math.max(...lines.map(measureLineWidth), 40);
 
   // Compute optical vertical bounds so text is truly centered inside the background box
@@ -1476,7 +1989,7 @@ function drawTextLayerContent(ctx: CanvasRenderingContext2D, layer: CanvasLayer 
 
   const drawAlignedLine = (targetCtx: CanvasRenderingContext2D, line: string, y: number, mode: 'stroke' | 'fill') => {
     const lw = measureLineWidth(line);
-    const padX = st.boxEnabled ? st.boxPaddingX : 0;
+    const padX = st.boxEnabled ? st.boxPaddingX : props.autoWrap ? totalBoxPadX / 2 : 0;
 
     if (st.align === 'justify') {
       const startX = -justifyTargetW / 2;
@@ -1743,7 +2256,7 @@ function drawTextLayer(
     const actualPadX = (offW - layer.width) / 2;
     const actualPadY = (offH - layer.height) / 2;
 
-    const srcKey = `${isFontLoaded(st.fontFamily) ? 1 : 0}|${offW}x${offH}|${layer.width.toFixed(1)}x${layer.height.toFixed(1)}|${layer.props.text}|${JSON.stringify(st)}`;
+    const srcKey = `${isFontLoaded(st.fontFamily) ? 1 : 0}|w${layer.props.autoWrap ? 1 : 0}|${offW}x${offH}|${layer.width.toFixed(1)}x${layer.height.toFixed(1)}|${layer.props.text}|${JSON.stringify(st)}`;
 
     let srcEntry = textSrcCache.get(layer.id);
     if (!srcEntry || srcEntry.key !== srcKey) {
@@ -1881,6 +2394,20 @@ function drawClipartLayer(
   ctx.restore();
 }
 
+let clipContentCanvas: HTMLCanvasElement | null = null;
+let clipMaskCanvas: HTMLCanvasElement | null = null;
+
+function drawSingleLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: CanvasLayer,
+  options?: { onAssetLoad?: () => void; fastDistortLayerId?: string | null }
+) {
+  if (layer.type === 'image') drawImageLayer(ctx, layer, options?.onAssetLoad);
+  else if (layer.type === 'shape') drawShapeLayer(ctx, layer, options?.onAssetLoad);
+  else if (layer.type === 'text') drawTextLayer(ctx, layer, options?.fastDistortLayerId);
+  else if (layer.type === 'clipart') drawClipartLayer(ctx, layer, options?.onAssetLoad);
+}
+
 export function renderDocumentToCanvas(
   ctx: CanvasRenderingContext2D,
   doc: BannerDocument,
@@ -1888,17 +2415,57 @@ export function renderDocumentToCanvas(
 ) {
   drawBackground(ctx, doc, options?.includeChecker ?? false, options?.onAssetLoad);
 
+  const hasClipMasks = typeof document !== 'undefined' && doc.layers.some((l) => Boolean(l.clipMaskId));
+  const layerById = hasClipMasks ? new Map(doc.layers.map((l) => [l.id, l])) : null;
+
   for (const layer of doc.layers) {
     if (!layer.visible) continue;
+    const maskLayer = layer.clipMaskId && layerById ? layerById.get(layer.clipMaskId) : undefined;
+
+    if (maskLayer && maskLayer.id !== layer.id && typeof document !== 'undefined') {
+      if (!clipContentCanvas) clipContentCanvas = document.createElement('canvas');
+      if (!clipMaskCanvas) clipMaskCanvas = document.createElement('canvas');
+      const cw = Math.max(1, Math.round(doc.width));
+      const ch = Math.max(1, Math.round(doc.height));
+      if (clipContentCanvas.width !== cw || clipContentCanvas.height !== ch) {
+        clipContentCanvas.width = cw;
+        clipContentCanvas.height = ch;
+      }
+      if (clipMaskCanvas.width !== cw || clipMaskCanvas.height !== ch) {
+        clipMaskCanvas.width = cw;
+        clipMaskCanvas.height = ch;
+      }
+      const cctx = clipContentCanvas.getContext('2d');
+      const mctx = clipMaskCanvas.getContext('2d');
+      if (cctx && mctx) {
+        cctx.clearRect(0, 0, cw, ch);
+        cctx.save();
+        drawSingleLayer(cctx, layer, options);
+        cctx.restore();
+
+        mctx.clearRect(0, 0, cw, ch);
+        mctx.save();
+        drawSingleLayer(mctx, maskLayer, options);
+        mctx.restore();
+
+        cctx.save();
+        cctx.globalCompositeOperation = 'destination-in';
+        cctx.drawImage(clipMaskCanvas, 0, 0);
+        cctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity));
+        ctx.globalCompositeOperation = layer.blendMode;
+        ctx.drawImage(clipContentCanvas, 0, 0, doc.width, doc.height);
+        ctx.restore();
+        continue;
+      }
+    }
+
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity));
     ctx.globalCompositeOperation = layer.blendMode;
-
-    if (layer.type === 'image') drawImageLayer(ctx, layer, options?.onAssetLoad);
-    else if (layer.type === 'shape') drawShapeLayer(ctx, layer, options?.onAssetLoad);
-    else if (layer.type === 'text') drawTextLayer(ctx, layer, options?.fastDistortLayerId);
-    else if (layer.type === 'clipart') drawClipartLayer(ctx, layer, options?.onAssetLoad);
-
+    drawSingleLayer(ctx, layer, options);
     ctx.restore();
   }
 }

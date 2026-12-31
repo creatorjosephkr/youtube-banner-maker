@@ -106,6 +106,10 @@ export async function readFileAsDataUrl(path: string): Promise<string> {
   return await invoke<string>('read_file_as_data_url', { path });
 }
 
+export async function convertVectorBytesToDataUrl(ext: string, dataBase64: string): Promise<string> {
+  return await invoke<string>('convert_vector_bytes_to_data_url', { ext, dataBase64 });
+}
+
 export async function downloadGoogleFont(family: string): Promise<{
   family: string;
   path: string;
@@ -159,7 +163,12 @@ export async function pickImagePaths(): Promise<string[]> {
   const res = await open({
     title: isKo ? '이미지 불러오기' : 'Import Images',
     multiple: true,
-    filters: [{ name: isKo ? '이미지 파일' : 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }],
+    filters: [
+      {
+        name: isKo ? '이미지 · 벡터 파일' : 'Images & Vector',
+        extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'eps', 'ai'],
+      },
+    ],
   });
   if (!res) return [];
   return Array.isArray(res) ? res : [res];

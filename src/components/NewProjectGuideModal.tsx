@@ -123,6 +123,25 @@ export const NewProjectGuideModal: React.FC<NewProjectGuideModalProps> = ({ onCl
           className="modal-body"
           style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: '20px 22px' }}
         >
+          <div
+            style={{
+              padding: '13px 18px',
+              borderRadius: 10,
+              background: 'var(--accent-soft)',
+              border: '1px solid var(--accent-border)',
+              color: 'var(--text-primary)',
+              fontSize: 14.5,
+              lineHeight: 1.5,
+              textAlign: 'center',
+              fontWeight: 600,
+            }}
+          >
+            {tr(
+              '유튜브 채널 배너! 아래 순서대로 진행하시면 뚝딱~ 만들어서 채널에 바로 올릴 수 있습니다.',
+              'YouTube channel banner! Follow the steps below to create and upload it to your channel in no time.'
+            )}
+          </div>
+
           {/* 새로 만들기 */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

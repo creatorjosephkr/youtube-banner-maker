@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, Pipette, Plus, Trash2, X } from 'lucide-react';
+import { Copy, Pipette, Plus, Trash2 } from 'lucide-react';
 import { clamp, colorsApproxEqual, hsvToRgb, parseColor, rgbaToCss, rgbaToHex, rgbToHsv } from '../utils/color';
 import { EditableNumberInput, EditableTextInput } from './EditableInputs';
 import { useI18n } from '../i18n';
@@ -14,6 +14,8 @@ interface ColorPickerButtonProps {
   supportsAlpha?: boolean;
   showHex?: boolean;
   title?: string;
+  onOpenChange?: (open: boolean) => void;
+  anchorToBottomRef?: React.RefObject<HTMLElement | null>;
 }
 
 export const ColorPickerButton: React.FC<ColorPickerButtonProps> = ({
@@ -25,18 +27,46 @@ export const ColorPickerButton: React.FC<ColorPickerButtonProps> = ({
   supportsAlpha = true,
   showHex = true,
   title,
+  onOpenChange,
+  anchorToBottomRef,
 }) => {
   const { tr } = useI18n();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: 100, left: 100 });
   const btnRef = useRef<HTMLButtonElement>(null);
+  const openRef = useRef(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+
+  useEffect(() => {
+    if (openRef.current !== open) {
+      openRef.current = open;
+      onOpenChangeRef.current?.(open);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (openRef.current) {
+        openRef.current = false;
+        onOpenChangeRef.current?.(false);
+      }
+    };
+  }, []);
 
   const toggle = () => {
-    if (!open && btnRef.current) {
-      const rect = btnRef.current.getBoundingClientRect();
-      const left = clamp(rect.right - 276, 8, window.innerWidth - 284);
-      const top = clamp(rect.bottom + 6, 8, window.innerHeight - 430);
-      setPos({ top, left });
+    if (!open) {
+      if (anchorToBottomRef?.current) {
+        const aRect = anchorToBottomRef.current.getBoundingClientRect();
+        const left = clamp(aRect.right - 278, 8, Math.max(8, window.innerWidth - 284));
+        const top = clamp(aRect.bottom - 470, 8, Math.max(8, window.innerHeight - 470));
+        setPos({ top, left });
+      } else if (btnRef.current) {
+        const rect = btnRef.current.getBoundingClientRect();
+        const left = clamp(rect.right - 276, 8, window.innerWidth - 284);
+        const top = clamp(rect.bottom + 6, 8, window.innerHeight - 470);
+        setPos({ top, left });
+      }
     }
     setOpen((o) => !o);
   };
@@ -82,6 +112,7 @@ export const ColorPickerButton: React.FC<ColorPickerButtonProps> = ({
           onAddFavorite={onAddFavorite}
           onRemoveFavorite={onRemoveFavorite}
           onClose={() => setOpen(false)}
+          anchorToBottomRef={anchorToBottomRef}
         />
       )}
     </>
@@ -97,6 +128,7 @@ interface PopoverProps {
   onAddFavorite: (color: string) => void;
   onRemoveFavorite: (color: string) => void;
   onClose: () => void;
+  anchorToBottomRef?: React.RefObject<HTMLElement | null>;
 }
 
 const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
@@ -108,8 +140,10 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
   onAddFavorite,
   onRemoveFavorite,
   onClose,
+  anchorToBottomRef,
 }) => {
   const { tr } = useI18n();
+  const originalColorRef = useRef(initialColor);
   const initRgba = parseColor(initialColor);
   const initHsv = rgbToHsv(initRgba.r, initRgba.g, initRgba.b);
 
@@ -128,6 +162,64 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
   const svRef = useRef<HTMLDivElement>(null);
   const hueRef = useRef<HTMLDivElement>(null);
   const alphaRef = useRef<HTMLDivElement>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const anchor = anchorToBottomRef?.current;
+    const pop = popRef.current;
+    if (!anchor || !pop) return;
+    const aRect = anchor.getBoundingClientRect();
+    const pRect = pop.getBoundingClientRect();
+    const left = clamp(aRect.right - pRect.width - 2, 8, Math.max(8, window.innerWidth - pRect.width - 8));
+    const top = clamp(aRect.bottom - pRect.height - 2, 8, Math.max(8, window.innerHeight - pRect.height - 8));
+    setPopPos({ left: Math.round(left), top: Math.round(top) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const startWindowDrag = (
+    onMove: (ev: MouseEvent) => void,
+    onEnd?: () => void
+  ) => {
+    dragCleanupRef.current?.();
+    let ended = false;
+    const endDrag = () => {
+      if (ended) return;
+      ended = true;
+      window.removeEventListener('mousemove', moveHandler, true);
+      window.removeEventListener('mouseup', endDrag, true);
+      window.removeEventListener('pointerup', endDrag, true);
+      window.removeEventListener('blur', endDrag);
+      if (dragCleanupRef.current === endDrag) {
+        dragCleanupRef.current = null;
+      }
+      onEnd?.();
+    };
+    const moveHandler = (ev: MouseEvent) => {
+      if (ev.buttons === 0) {
+        endDrag();
+        return;
+      }
+      onMove(ev);
+    };
+    dragCleanupRef.current = endDrag;
+    window.addEventListener('mousemove', moveHandler, true);
+    window.addEventListener('mouseup', endDrag, true);
+    window.addEventListener('pointerup', endDrag, true);
+    window.addEventListener('blur', endDrag);
+  };
+
+  const handleCancel = () => {
+    dragCleanupRef.current?.();
+    onChange(originalColorRef.current);
+    onClose();
+  };
 
   const rgb = hsvToRgb(hue, sat, val);
   const currentCss = rgbaToCss({ ...rgb, a: alpha });
@@ -243,12 +335,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
       emit(hue, ns, nv, alpha);
     };
     update(e.nativeEvent);
-    const up = () => {
-      window.removeEventListener('mousemove', update);
-      window.removeEventListener('mouseup', up);
-    };
-    window.addEventListener('mousemove', update);
-    window.addEventListener('mouseup', up);
+    startWindowDrag(update);
   };
 
   const handleHueDrag = (e: React.MouseEvent) => {
@@ -261,12 +348,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
       emit(nh, sat, val, alpha);
     };
     update(e.nativeEvent);
-    const up = () => {
-      window.removeEventListener('mousemove', update);
-      window.removeEventListener('mouseup', up);
-    };
-    window.addEventListener('mousemove', update);
-    window.addEventListener('mouseup', up);
+    startWindowDrag(update);
   };
 
   const handleAlphaDrag = (e: React.MouseEvent) => {
@@ -279,12 +361,7 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
       emit(hue, sat, val, na);
     };
     update(e.nativeEvent);
-    const up = () => {
-      window.removeEventListener('mousemove', update);
-      window.removeEventListener('mouseup', up);
-    };
-    window.addEventListener('mousemove', update);
-    window.addEventListener('mouseup', up);
+    startWindowDrag(update);
   };
 
   const applyHex = (raw: string) => {
@@ -352,18 +429,21 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
       const nextTop = clamp(origTop + (ev.clientY - startY), 8, Math.max(8, window.innerHeight - Math.min(h, 60) - 8));
       setPopPos({ left: Math.round(nextLeft), top: Math.round(nextTop) });
     };
-    const onUp = () => {
-      setDraggingWin(false);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    startWindowDrag(onMove, () => setDraggingWin(false));
   };
 
   return (
     <>
-    <div ref={popRef} className="cp-popover" style={{ top: popPos.top, left: popPos.left }}>
+    {createPortal(
+    <div
+      ref={popRef}
+      className="cp-popover"
+      style={{ top: popPos.top, left: popPos.left }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseUp={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
       <div
         onMouseDown={handleHeaderDrag}
         style={{
@@ -391,9 +471,6 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
           </button>
           <button type="button" className="btn btn-icon btn-sm" onClick={copyHex} title={tr('HEX 복사', 'Copy HEX')}>
             <Copy size={13} />
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={onClose} title={tr('닫기', 'Close')}>
-            <X size={13} />
           </button>
         </div>
       </div>
@@ -630,7 +707,47 @@ const PhotoshopColorPickerPopover: React.FC<PopoverProps> = ({
           )}
         </div>
       </div>
-    </div>
+
+      {/* Footer actions */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          gap: 6,
+          borderTop: '1px solid var(--border)',
+          paddingTop: 8,
+        }}
+      >
+        <button
+          type="button"
+          className="btn btn-sm"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            handleCancel();
+          }}
+        >
+          {tr('취소', 'Cancel')}
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCleanupRef.current?.();
+            onClose();
+          }}
+        >
+          {tr('적용하고 닫기', 'Apply & Close')}
+        </button>
+      </div>
+    </div>,
+    document.body
+    )}
     {pickingCanvas &&
       pickPreview &&
       createPortal(

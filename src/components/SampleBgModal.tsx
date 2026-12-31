@@ -325,7 +325,7 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({
                     src={shownPreview.url}
                     alt={shownPreview.name}
                     onLoad={(e) => recordDims(shownPreview.key, e.currentTarget)}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                   />
                   <button
                     type="button"
@@ -699,7 +699,8 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({
                 style={{
                   position: 'relative',
                   width: '100%',
-                  aspectRatio: '16 / 9',
+                  minHeight: 320,
+                  maxHeight: 'calc(92vh - 180px)',
                   borderRadius: 10,
                   overflow: 'hidden',
                   border: '1px solid var(--border-strong)',
@@ -713,7 +714,14 @@ export const SampleBgModal: React.FC<SampleBgModalProps> = ({
                   src={zoomedItem.url}
                   alt={zoomedItem.name}
                   onLoad={(e) => recordDims(zoomedItem.key, e.currentTarget)}
-                  style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: 'calc(92vh - 180px)',
+                    width: 'auto',
+                    height: 'auto',
+                    objectFit: 'contain',
+                    display: 'block',
+                  }}
                 />
                 {items.length > 1 && zoomedIndex >= 0 && (
                   <>
