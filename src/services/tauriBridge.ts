@@ -379,6 +379,25 @@ export async function openExternalLink(url: string): Promise<void> {
   await invoke('open_external_link', { url });
 }
 
+export interface AppUpdateInfo {
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseName: string;
+  body: string;
+  releaseUrl: string;
+  publishedAt: string;
+}
+
+export async function checkAppUpdate(): Promise<AppUpdateInfo | null> {
+  if (!isTauri()) return null;
+  try {
+    return await invoke<AppUpdateInfo | null>('check_app_update');
+  } catch {
+    return null;
+  }
+}
+
 export async function openYouTubeConnectGuide(): Promise<void> {
   if (!isTauri()) {
     window.open('?view=youtube-guide', '_blank', 'width=1180,height=820');

@@ -32,6 +32,8 @@ import {
   addCustomClipart,
   addLibraryImage,
   addRecentProject,
+  checkAppUpdate,
+  type AppUpdateInfo,
   deleteCustomClipart,
   deleteGoogleFont,
   deleteRecentProjects,
@@ -81,6 +83,7 @@ import { ExportModal } from './components/ExportModal';
 import { SaveTemplateModal } from './components/SaveTemplateModal';
 import { YouTubePublishModal } from './components/YouTubePublishModal';
 import { StartModal, type StartModalStep } from './components/StartModal';
+import { UpdateNoticeModal } from './components/UpdateNoticeModal';
 import { SettingsModal } from './components/SettingsModal';
 import { YouTubePreviewModal } from './components/YouTubePreviewModal';
 import { FullscreenPreviewModal } from './components/FullscreenPreviewModal';
@@ -400,6 +403,7 @@ export default function App() {
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [sponsorOpen, setSponsorOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [shapeCreateModal, setShapeCreateModal] = useState<{ kind: 'rectangle' | 'ellipse'; pt: Point } | null>(null);
   const [sampleBgOpen, setSampleBgOpen] = useState(false);
@@ -503,6 +507,11 @@ export default function App() {
       })
       .catch(() => {});
     getPlatformInfo().then(setPlatformInfo).catch(() => {});
+    checkAppUpdate()
+      .then((info) => {
+        if (info && info.hasUpdate) setUpdateInfo(info);
+      })
+      .catch(() => {});
     listCustomClipart().then(setCustomClipart).catch(() => {});
     listCustomTemplates().then(setCustomTemplates).catch(() => {});
     listEmbeddedFonts()
@@ -3321,6 +3330,10 @@ export default function App() {
           onClose={() => setStartOpen(false)}
           onQuit={() => setQuitConfirmOpen(true)}
         />
+      )}
+
+      {updateInfo && (
+        <UpdateNoticeModal info={updateInfo} onClose={() => setUpdateInfo(null)} />
       )}
 
       {settingsOpen && (

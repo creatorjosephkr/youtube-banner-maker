@@ -1558,3 +1558,139 @@ body.modal-dragging * {
   opacity: 1;
   transform: translateY(0);
 }
+
+/* Update Notice Markdown / HTML styles */
+.update-md-body {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.update-md-body h1,
+.update-md-body h2,
+.update-md-body h3,
+.update-md-body h4,
+.update-md-body h5,
+.update-md-body h6 {
+  margin: 14px 0 8px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.update-md-body h1:first-child,
+.update-md-body h2:first-child,
+.update-md-body h3:first-child {
+  margin-top: 0;
+}
+
+.update-md-body h1 { font-size: 18px; }
+.update-md-body h2 { font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+.update-md-body h3 { font-size: 14.5px; }
+.update-md-body h4 { font-size: 13.5px; }
+
+.update-md-body p,
+.update-md-p {
+  margin: 6px 0;
+  color: var(--text-primary);
+}
+
+.update-md-body ul,
+.update-md-body ol,
+.update-md-list {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.update-md-body li {
+  margin: 3px 0;
+}
+
+.update-md-body blockquote,
+.update-md-quote {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0 6px 6px 0;
+  color: var(--text-secondary);
+}
+
+.update-md-body hr,
+.update-md-hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 12px 0;
+}
+
+.update-md-body code,
+.update-md-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.update-md-body pre,
+.update-md-pre {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.update-md-body pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.update-md-body a,
+.update-md-link {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.update-md-table-wrap {
+  margin: 8px 0;
+  overflow-x: auto;
+}
+
+.update-md-body table,
+.update-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.update-md-body th,
+.update-md-body td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.update-md-body th {
+  background: var(--bg-input);
+  font-weight: 700;
+}
+
+.update-md-body img,
+.update-md-img {
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 6px 0;
+}

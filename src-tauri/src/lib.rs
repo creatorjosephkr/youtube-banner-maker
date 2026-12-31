@@ -15,6 +15,121 @@ mod youtube;
 
 const BLOG_URL: &str = "https://blog.naver.com/josephk1010";
 const GITHUB_URL: &str = "https://github.com/creatorjosephkr/youtube-banner-maker";
+const GITHUB_LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/creatorjosephkr/youtube-banner-maker/releases/latest";
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppUpdateInfo {
+    has_update: bool,
+    current_version: String,
+    latest_version: String,
+    release_name: String,
+    body: String,
+    release_url: String,
+    published_at: String,
+}
+
+fn parse_semver(v: &str) -> Vec<u64> {
+    v.trim()
+        .trim_start_matches(['v', 'V'])
+        .split(['-', '+'])
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .map(|part| part.trim().parse::<u64>().unwrap_or(0))
+        .collect()
+}
+
+fn is_newer_version(latest: &str, current: &str) -> bool {
+    let l = parse_semver(latest);
+    let c = parse_semver(current);
+    let max_len = l.len().max(c.len());
+    for i in 0..max_len {
+        let lv = *l.get(i).unwrap_or(&0);
+        let cv = *c.get(i).unwrap_or(&0);
+        if lv > cv {
+            return true;
+        }
+        if lv < cv {
+            return false;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+async fn check_app_update(app: tauri::AppHandle) -> Result<Option<AppUpdateInfo>, String> {
+    let current_version = app.package_info().version.to_string();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let resp = match client
+        .get(GITHUB_LATEST_RELEASE_API)
+        .header(reqwest::header::USER_AGENT, "ArtMaru-Desktop-App")
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(_) => return Ok(None),
+    };
+
+    if !resp.status().is_success() {
+        return Ok(None);
+    }
+
+    let json: serde_json::Value = match resp.json().await {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+
+    let tag_name = json
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if tag_name.is_empty() {
+        return Ok(None);
+    }
+
+    let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
+    let has_update = is_newer_version(&latest_version, &current_version);
+
+    let release_name = json
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&tag_name)
+        .to_string();
+    let body = json
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let release_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("https://github.com/creatorjosephkr/youtube-banner-maker/releases/latest")
+        .to_string();
+    let published_at = json
+        .get("published_at")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    Ok(Some(AppUpdateInfo {
+        has_update,
+        current_version,
+        latest_version,
+        release_name,
+        body,
+        release_url,
+        published_at,
+    }))
+}
 
 fn open_external_url(url: &str) {
     #[cfg(target_os = "macos")]
@@ -395,6 +510,7 @@ pub fn run() {
             open_user_guide,
             open_youtube_connect_guide,
             open_external_link,
+            check_app_update,
             set_window_theme,
             exit_app,
         ])
