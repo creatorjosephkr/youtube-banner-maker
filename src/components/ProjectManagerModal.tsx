@@ -9,7 +9,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import type { BannerDocument, RecentProjectEntry } from '../types/editor';
+import { isProfileDocument, type BannerDocument, type RecentProjectEntry } from '../types/editor';
 import { useI18n } from '../i18n';
 import { isTauri, loadProjectFile, revealInFolder } from '../services/tauriBridge';
 import { renderDocumentToCanvas } from '../utils/canvasRender';
@@ -54,6 +54,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   onClose,
 }) => {
   const { lang, tr } = useI18n();
+  const [kindTab, setKindTab] = useState<'banner' | 'profile'>('banner');
+  const [detectedProfileMap, setDetectedProfileMap] = useState<Record<string, boolean>>({});
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
   const [activePath, setActivePath] = useState<string | null>(null);
   const [previewSnapshot, setPreviewSnapshot] = useState<RecentProjectEntry | null>(null);
@@ -96,9 +98,58 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     }
   }, [projects, renamingPath, activePath, zoomedProject]);
 
+  // Detect document kind (banner vs profile) for legacy entries without documentKind
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    const unknownEntries = projects.filter(
+      (rp) => !rp.documentKind && detectedProfileMap[rp.path] === undefined
+    );
+    if (unknownEntries.length === 0) return;
+    Promise.all(
+      unknownEntries.map(async (rp) => {
+        try {
+          const res = await loadProjectFile(rp.path);
+          const parsed = JSON.parse(res.manifestJson) as BannerDocument;
+          return [rp.path, isProfileDocument(parsed)] as const;
+        } catch {
+          return [rp.path, false] as const;
+        }
+      })
+    ).then((pairs) => {
+      if (cancelled) return;
+      setDetectedProfileMap((prev) => {
+        const next = { ...prev };
+        for (const [p, isProf] of pairs) next[p] = isProf;
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projects, detectedProfileMap]);
+
+  const isProjectProfile = (rp: RecentProjectEntry) => {
+    if (rp.documentKind === 'profile') return true;
+    if (rp.documentKind === 'banner') return false;
+    return Boolean(detectedProfileMap[rp.path]);
+  };
+
+  const bannerProjects = useMemo(
+    () => projects.filter((rp) => !isProjectProfile(rp)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projects, detectedProfileMap]
+  );
+  const profileProjects = useMemo(
+    () => projects.filter((rp) => isProjectProfile(rp)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projects, detectedProfileMap]
+  );
+  const filteredProjects = kindTab === 'profile' ? profileProjects : bannerProjects;
+
   const activeProject = useMemo(
-    () => (activePath ? projects.find((p) => p.path === activePath) ?? null : null),
-    [projects, activePath]
+    () => (activePath ? filteredProjects.find((p) => p.path === activePath) ?? null : null),
+    [filteredProjects, activePath]
   );
 
   // Keep the last selected project visible during the collapse animation
@@ -124,16 +175,19 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
     const renderSide = (doc: BannerDocument) => {
       if (cancelled) return;
+      const isProf = isProfileDocument(doc);
+      const tw = isProf ? 720 : SIDE_PREVIEW_W;
+      const th = isProf ? 720 : SIDE_PREVIEW_H;
       const canvas = document.createElement('canvas');
-      canvas.width = SIDE_PREVIEW_W;
-      canvas.height = SIDE_PREVIEW_H;
+      canvas.width = tw;
+      canvas.height = th;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, SIDE_PREVIEW_W, SIDE_PREVIEW_H);
+      ctx.clearRect(0, 0, tw, th);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.scale(SIDE_PREVIEW_W / doc.width, SIDE_PREVIEW_H / doc.height);
+      ctx.scale(tw / doc.width, th / doc.height);
       renderDocumentToCanvas(ctx, doc, {
         includeChecker: false,
         onAssetLoad: () => {
@@ -174,16 +228,19 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
     const renderHiRes = (doc: BannerDocument) => {
       if (cancelled) return;
+      const isProf = isProfileDocument(doc);
+      const tw = isProf ? 1080 : ZOOM_W;
+      const th = isProf ? 1080 : ZOOM_H;
       const canvas = document.createElement('canvas');
-      canvas.width = ZOOM_W;
-      canvas.height = ZOOM_H;
+      canvas.width = tw;
+      canvas.height = th;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, ZOOM_W, ZOOM_H);
+      ctx.clearRect(0, 0, tw, th);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.scale(ZOOM_W / doc.width, ZOOM_H / doc.height);
+      ctx.scale(tw / doc.width, th / doc.height);
       renderDocumentToCanvas(ctx, doc, {
         includeChecker: false,
         onAssetLoad: () => {
@@ -212,8 +269,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   }, [zoomedProject]);
 
   const selectedCount = selectedPaths.size;
-  const allSelected = projects.length > 0 && selectedCount === projects.length;
-  const someSelected = selectedCount > 0 && selectedCount < projects.length;
+  const allSelected = filteredProjects.length > 0 && filteredProjects.every((p) => selectedPaths.has(p.path));
+  const someSelected = selectedCount > 0 && !allSelected;
 
   useEffect(() => {
     if (selectAllRef.current) {
@@ -249,8 +306,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   }, [zoomedProject, renamingPath, confirmDeleteOpen, onClose]);
 
   const selectedList = useMemo(
-    () => projects.filter((p) => selectedPaths.has(p.path)),
-    [projects, selectedPaths]
+    () => filteredProjects.filter((p) => selectedPaths.has(p.path)),
+    [filteredProjects, selectedPaths]
   );
 
   const openTargetProject = activeProject ?? (selectedList.length === 1 ? selectedList[0] : null);
@@ -261,7 +318,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     if (allSelected) {
       setSelectedPaths(new Set());
     } else {
-      setSelectedPaths(new Set(projects.map((p) => p.path)));
+      setSelectedPaths(new Set(filteredProjects.map((p) => p.path)));
     }
   };
 
@@ -378,7 +435,46 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
               flexWrap: 'wrap',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  gap: 4,
+                  background: 'var(--bg-input)',
+                  padding: 2,
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <button
+                  type="button"
+                  className={`btn btn-sm ${kindTab === 'banner' ? 'btn-active' : ''}`}
+                  style={{ height: 24, fontSize: 12, padding: '0 10px', border: 'none' }}
+                  onClick={() => {
+                    setKindTab('banner');
+                    setSelectedPaths(new Set());
+                    setActivePath(null);
+                    setConfirmDeleteOpen(false);
+                    setRenamingPath(null);
+                  }}
+                >
+                  {tr('배너', 'Banner')} ({bannerProjects.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${kindTab === 'profile' ? 'btn-active' : ''}`}
+                  style={{ height: 24, fontSize: 12, padding: '0 10px', border: 'none' }}
+                  onClick={() => {
+                    setKindTab('profile');
+                    setSelectedPaths(new Set());
+                    setActivePath(null);
+                    setConfirmDeleteOpen(false);
+                    setRenamingPath(null);
+                  }}
+                >
+                  {tr('프로필', 'Profile')} ({profileProjects.length})
+                </button>
+              </div>
               <label
                 style={{
                   display: 'flex',
@@ -386,7 +482,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   gap: 6,
                   fontSize: 13,
                   color: 'var(--text-primary)',
-                  cursor: projects.length > 0 ? 'pointer' : 'default',
+                  cursor: filteredProjects.length > 0 ? 'pointer' : 'default',
                   userSelect: 'none',
                 }}
               >
@@ -395,7 +491,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   type="checkbox"
                   checked={allSelected}
                   onChange={toggleAll}
-                  disabled={projects.length === 0 || busy}
+                  disabled={filteredProjects.length === 0 || busy}
                   style={{ width: 15, height: 15, accentColor: 'var(--accent)', cursor: 'pointer' }}
                 />
                 <span>{tr('전체 선택', 'Select All')}</span>
@@ -539,7 +635,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     style={{
                       position: 'relative',
                       width: '100%',
-                      aspectRatio: '16 / 9',
+                      aspectRatio: isProjectProfile(shownPreview) ? '1 / 1' : '16 / 9',
                       borderRadius: 8,
                       overflow: 'hidden',
                       border: '1px solid var(--border-strong)',
@@ -623,18 +719,24 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
             {/* Project List Table */}
             <div style={{ flex: 1, minWidth: 0 }}>
-          {projects.length === 0 ? (
+          {filteredProjects.length === 0 ? (
             <div
               style={{
                 border: '1px dashed var(--border-strong)',
                 borderRadius: 10,
                 padding: 40,
+                height: 509,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 textAlign: 'center',
                 color: 'var(--text-muted)',
                 fontSize: 13,
               }}
             >
-              {tr('저장된 프로젝트가 없습니다.', 'No saved projects.')}
+              {kindTab === 'profile'
+                ? tr('저장된 프로필 프로젝트가 없습니다.', 'No saved profile projects.')
+                : tr('저장된 배너 프로젝트가 없습니다.', 'No saved banner projects.')}
             </div>
           ) : (
             <div
@@ -669,11 +771,12 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
               </div>
 
               {/* Rows */}
-              <div style={{ maxHeight: 420, overflowY: 'auto' }}>
-                {projects.map((rp) => {
+              <div style={{ height: 472, overflowY: 'auto' }}>
+                {filteredProjects.map((rp) => {
                   const checked = selectedPaths.has(rp.path);
                   const isActive = activePath === rp.path;
                   const isRenaming = renamingPath === rp.path;
+                  const isProf = isProjectProfile(rp);
                   return (
                     <div
                       key={rp.path}
@@ -709,8 +812,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
                       <div
                         style={{
-                          width: 64,
-                          height: 36,
+                          width: isProf ? 42 : 64,
+                          height: isProf ? 42 : 36,
+                          margin: isProf ? '0 auto' : undefined,
                           borderRadius: 5,
                           overflow: 'hidden',
                           border: '1px solid var(--border)',
@@ -920,7 +1024,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
               <div
                 style={{
                   width: '100%',
-                  aspectRatio: '16 / 9',
+                  aspectRatio: isProjectProfile(zoomedProject) ? '1 / 1' : '16 / 9',
+                  maxWidth: isProjectProfile(zoomedProject) ? 560 : undefined,
+                  margin: isProjectProfile(zoomedProject) ? '0 auto' : undefined,
                   borderRadius: 10,
                   overflow: 'hidden',
                   border: '1px solid var(--border-strong)',

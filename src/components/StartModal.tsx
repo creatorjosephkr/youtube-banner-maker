@@ -1182,7 +1182,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                     border: '1px dashed var(--border-strong)',
                     borderRadius: 10,
                     padding: 36,
-                    minHeight: recentTab === 'profile' ? 380 : undefined,
+                    minHeight: 380,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -1202,7 +1202,7 @@ export const StartModal: React.FC<StartModalProps> = ({
                     gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
                     gap: 10,
                     alignContent: 'start',
-                    minHeight: recentTab === 'profile' ? 380 : undefined,
+                    minHeight: 380,
                   }}
                 >
                   {recentList.map((rp) => {
