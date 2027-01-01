@@ -1689,8 +1689,11 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     if (drag.kind === 'move') {
       const layer = doc.layers.find((l) => l.id === drag.layerId);
       if (!layer) return;
-      const dx = pt.x - drag.startDoc.x;
-      const dy = pt.y - drag.startDoc.y;
+      let dx = pt.x - drag.startDoc.x;
+      let dy = pt.y - drag.startDoc.y;
+      const lockAxis = e.shiftKey ? (Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y') : null;
+      if (lockAxis === 'x') dy = 0;
+      if (lockAxis === 'y') dx = 0;
       if (!drag.moved && Math.hypot(dx, dy) >= 2) {
         setDrag({ ...drag, moved: true });
       }
@@ -1750,34 +1753,38 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
         const snapTargetsY = isProfile
           ? [docHeight / 2, 0, docHeight]
           : [docHeight / 2, SAFE_ZONES.allDevices.y, SAFE_ZONES.allDevices.y + SAFE_ZONES.allDevices.height];
-        for (const tx of snapTargetsX) {
-          if (Math.abs(nx + layer.width / 2 - tx) < tol) {
-            nx = tx - layer.width / 2;
-            snaps.x = tx;
-            break;
-          } else if (Math.abs(nx - tx) < tol) {
-            nx = tx;
-            snaps.x = tx;
-            break;
-          } else if (Math.abs(nx + layer.width - tx) < tol) {
-            nx = tx - layer.width;
-            snaps.x = tx;
-            break;
+        if (lockAxis !== 'y') {
+          for (const tx of snapTargetsX) {
+            if (Math.abs(nx + layer.width / 2 - tx) < tol) {
+              nx = tx - layer.width / 2;
+              snaps.x = tx;
+              break;
+            } else if (Math.abs(nx - tx) < tol) {
+              nx = tx;
+              snaps.x = tx;
+              break;
+            } else if (Math.abs(nx + layer.width - tx) < tol) {
+              nx = tx - layer.width;
+              snaps.x = tx;
+              break;
+            }
           }
         }
-        for (const ty of snapTargetsY) {
-          if (Math.abs(ny + layer.height / 2 - ty) < tol) {
-            ny = ty - layer.height / 2;
-            snaps.y = ty;
-            break;
-          } else if (Math.abs(ny - ty) < tol) {
-            ny = ty;
-            snaps.y = ty;
-            break;
-          } else if (Math.abs(ny + layer.height - ty) < tol) {
-            ny = ty - layer.height;
-            snaps.y = ty;
-            break;
+        if (lockAxis !== 'x') {
+          for (const ty of snapTargetsY) {
+            if (Math.abs(ny + layer.height / 2 - ty) < tol) {
+              ny = ty - layer.height / 2;
+              snaps.y = ty;
+              break;
+            } else if (Math.abs(ny - ty) < tol) {
+              ny = ty;
+              snaps.y = ty;
+              break;
+            } else if (Math.abs(ny + layer.height - ty) < tol) {
+              ny = ty - layer.height;
+              snaps.y = ty;
+              break;
+            }
           }
         }
       }

@@ -1694,3 +1694,65 @@ body.modal-dragging * {
   border-radius: 8px;
   margin: 6px 0;
 }
+
+.ai-history-drawer {
+  position: relative;
+  align-self: stretch;
+  width: 0;
+  opacity: 0;
+  margin-left: 0;
+  overflow: hidden;
+  transform: translateX(-16px);
+  pointer-events: none;
+  flex-shrink: 0;
+  transition:
+    width 280ms ease-in-out,
+    opacity 240ms ease-in-out,
+    margin-left 280ms ease-in-out,
+    transform 280ms ease-in-out;
+}
+
+.ai-history-drawer.is-open {
+  width: 320px;
+  opacity: 1;
+  margin-left: 10px;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.ai-history-drawer-inner {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 320px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.ai-history-item {
+  width: 100%;
+  text-align: left;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text-primary);
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.ai-history-item:hover {
+  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.04);
+}

@@ -2,11 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   BoxSelect,
+  Check,
   Circle,
   CircleDashed,
   Crop,
   FolderOpen,
+  FolderPlus,
   Hand,
+  History,
   Image as ImageIcon,
   ImagePlus,
   Lasso,
@@ -15,6 +18,7 @@ import {
   Paintbrush,
   PenTool,
   Pentagon,
+  RefreshCw,
   Settings,
   Shapes,
   Sparkles,
@@ -22,12 +26,14 @@ import {
   Square,
   Star,
   Sticker,
+  Trash2,
   Triangle,
   Type,
   Waypoints,
+  X,
 } from 'lucide-react';
 import type { AiImageAspect, AiImageSettings, ToolMode } from '../types/editor';
-import { AI_ASPECT_META, AI_IMAGE_PROVIDERS, DEFAULT_AI_IMAGE_SETTINGS, generateAiImage, getSupportedAiAspects } from '../services/tauriBridge';
+import { AI_ASPECT_META, AI_IMAGE_PROVIDERS, DEFAULT_AI_IMAGE_SETTINGS, addLibraryImage, generateAiImage, getSupportedAiAspects } from '../services/tauriBridge';
 import { isPenTool } from '../utils/penPath';
 import { useI18n } from '../i18n';
 
@@ -40,6 +46,39 @@ interface LeftToolRailProps {
   aiImageSettings?: AiImageSettings;
   onInsertGeneratedImage?: (dataUrl: string, prompt: string, usedPrompt?: string | null) => void;
   onOpenAiSettings?: () => void;
+  onNotify?: (message: string) => void;
+}
+
+interface AiPromptHistoryItem {
+  id: string;
+  text: string;
+  createdAt: number;
+  aspectRatio?: AiImageAspect;
+}
+
+const AI_PROMPT_HISTORY_KEY = 'artmaru.aiPromptHistory.v1';
+const AI_PROMPT_HISTORY_LIMIT = 50;
+
+function loadAiPromptHistory(): AiPromptHistoryItem[] {
+  try {
+    const raw = window.localStorage.getItem(AI_PROMPT_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((it): it is AiPromptHistoryItem => Boolean(it && typeof it.id === 'string' && typeof it.text === 'string' && it.text.trim()))
+      .slice(0, AI_PROMPT_HISTORY_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+function saveAiPromptHistory(items: AiPromptHistoryItem[]) {
+  try {
+    window.localStorage.setItem(AI_PROMPT_HISTORY_KEY, JSON.stringify(items.slice(0, AI_PROMPT_HISTORY_LIMIT)));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 type LassoVariant = 'lasso' | 'polygonalLasso';
@@ -212,6 +251,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   aiImageSettings,
   onInsertGeneratedImage,
   onOpenAiSettings,
+  onNotify,
 }) => {
   const { tr } = useI18n();
   const [imageMenuOpen, setImageMenuOpen] = useState(false);
@@ -225,6 +265,16 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiElapsedSec, setAiElapsedSec] = useState(0);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiHistoryOpen, setAiHistoryOpen] = useState(false);
+  const [aiSavingToLibrary, setAiSavingToLibrary] = useState(false);
+  const [aiSavedToLibrary, setAiSavedToLibrary] = useState(false);
+  const [aiPromptHistory, setAiPromptHistory] = useState<AiPromptHistoryItem[]>(() => loadAiPromptHistory());
+  const [aiPreview, setAiPreview] = useState<{
+    dataUrl: string;
+    prompt: string;
+    usedPrompt?: string | null;
+    aspectRatio: AiImageAspect;
+  } | null>(null);
   const aiBtnRef = useRef<HTMLButtonElement | null>(null);
   const aiMenuRef = useRef<HTMLDivElement | null>(null);
   const aiInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -261,9 +311,45 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
     return () => window.clearInterval(timer);
   }, [aiLoading]);
 
-  const handleGenerateAi = async () => {
-    const trimmed = aiPrompt.trim();
+  const pushAiPromptHistory = (text: string, aspectRatio: AiImageAspect) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setAiPromptHistory((prev) => {
+      const next: AiPromptHistoryItem[] = [
+        { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, text: trimmed, createdAt: Date.now(), aspectRatio },
+        ...prev.filter((item) => item.text !== trimmed),
+      ].slice(0, AI_PROMPT_HISTORY_LIMIT);
+      saveAiPromptHistory(next);
+      return next;
+    });
+  };
+
+  const handleSelectPromptHistory = (item: AiPromptHistoryItem) => {
+    setAiPrompt(item.text);
+    if (item.aspectRatio && supportedAspects.includes(item.aspectRatio)) {
+      setAiAspect(item.aspectRatio);
+    }
+    setAiError(null);
+    setTimeout(() => aiInputRef.current?.focus(), 20);
+  };
+
+  const handleDeletePromptHistory = (id: string) => {
+    setAiPromptHistory((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveAiPromptHistory(next);
+      return next;
+    });
+  };
+
+  const handleClearPromptHistory = () => {
+    setAiPromptHistory([]);
+    saveAiPromptHistory([]);
+  };
+
+  const handleGenerateAi = async (overridePrompt?: string) => {
+    const trimmed = (overridePrompt ?? aiPrompt).trim();
     if (!trimmed || aiLoading) return;
+    pushAiPromptHistory(trimmed, aiAspect);
     setAiLoading(true);
     setAiError(null);
     try {
@@ -272,24 +358,149 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
         aspectRatio: aiAspect,
         settings: aiCfg,
       });
-      onInsertGeneratedImage?.(res.dataUrl, trimmed, res.usedPrompt);
-      setAiPrompt('');
-      setAiOpen(false);
+      setAiPreview({
+        dataUrl: res.dataUrl,
+        prompt: trimmed,
+        usedPrompt: res.usedPrompt,
+        aspectRatio: aiAspect,
+      });
+      setAiSavedToLibrary(false);
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
+      console.error('[AI Image]', raw);
       const lower = raw.toLowerCase();
-      if (lower.includes('429') || lower.includes('quota') || lower.includes('resource_exhausted') || lower.includes('too many requests')) {
+      const retryMatch = lower.match(/retry\s+after\s+(\d+)\s*s/);
+      if (
+        lower.includes('503') ||
+        lower.includes('service_unavailable') ||
+        lower.includes('service unavailable') ||
+        lower.includes('at its limit') ||
+        lower.includes('overloaded') ||
+        lower.includes('capacity')
+      ) {
+        setAiError(
+          retryMatch
+            ? tr(
+                `현재 서버 요청이 많아 일시적으로 생성이 어렵습니다. 약 ${retryMatch[1]}초 후 다시 시도하거나 설정(⚙️)에서 API 키를 입력하거나 다른 AI 도구를 선택해 주세요.`,
+                `The AI server is temporarily busy. Please retry in about ${retryMatch[1]}s, add an API key, or switch providers in Settings.`
+              )
+            : tr(
+                '현재 서버 요청이 많아 일시적으로 생성이 어렵습니다. 잠시 후 다시 시도하거나 설정(⚙️)에서 API 키를 입력하거나 다른 AI 도구를 선택해 주세요.',
+                'The AI server is temporarily busy. Please try again shortly, add an API key, or switch providers in Settings.'
+              )
+        );
+      } else if (
+        lower.includes('429') ||
+        lower.includes('quota') ||
+        lower.includes('resource_exhausted') ||
+        lower.includes('too many requests') ||
+        lower.includes('rate limit')
+      ) {
         setAiError(
           tr(
-            '무료 사용량이 초과되었습니다. 잠시 후 다시 시도하거나 설정에서 다른 AI 모델·도구를 선택해 주세요.',
-            'Free usage quota exceeded. Please try again later or select another AI model/provider in Settings.'
+            '무료 사용량 또는 요청 한도가 초과되었습니다. 잠시 후 다시 시도하거나 설정(⚙️)에서 다른 AI 모델·도구를 선택해 주세요.',
+            'Usage quota or rate limit exceeded. Please try again later or select another AI model/provider in Settings.'
+          )
+        );
+      } else if (
+        lower.includes('401') ||
+        lower.includes('403') ||
+        lower.includes('unauthorized') ||
+        lower.includes('forbidden') ||
+        lower.includes('invalid_api_key') ||
+        lower.includes('invalid api key') ||
+        lower.includes('authentication')
+      ) {
+        setAiError(
+          tr(
+            'API 키가 유효하지 않거나 권한이 없습니다. 설정(⚙️)에서 API 키를 확인해 주세요.',
+            'Your API key is invalid or unauthorized. Please check it in Settings.'
+          )
+        );
+      } else if (
+        lower.includes('safety') ||
+        lower.includes('content_policy') ||
+        lower.includes('moderation') ||
+        lower.includes('blocked') ||
+        lower.includes('filtered')
+      ) {
+        setAiError(
+          tr(
+            '입력한 프롬프트가 정책에 의해 제한되었습니다. 표현을 조금 바꿔 다시 시도해 주세요.',
+            'This prompt was blocked by content policy. Please rephrase and try again.'
+          )
+        );
+      } else if (
+        lower.includes('500') ||
+        lower.includes('502') ||
+        lower.includes('504') ||
+        lower.includes('bad gateway') ||
+        lower.includes('gateway timeout') ||
+        lower.includes('internal server error')
+      ) {
+        setAiError(
+          tr(
+            'AI 서버에 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+            'A temporary server error occurred. Please try again in a moment.'
+          )
+        );
+      } else if (
+        lower.includes('timeout') ||
+        lower.includes('timed out') ||
+        lower.includes('network') ||
+        lower.includes('failed to fetch') ||
+        lower.includes('connection')
+      ) {
+        setAiError(
+          tr(
+            '네트워크 연결이 불안정하거나 응답 시간이 초과되었습니다. 인터넷 상태를 확인한 뒤 다시 시도해 주세요.',
+            'Network connection is unstable or timed out. Please check your connection and try again.'
           )
         );
       } else {
-        setAiError(raw);
+        setAiError(
+          tr(
+            '이미지를 생성하지 못했습니다. 잠시 후 다시 시도하거나 설정(⚙️)에서 다른 AI 모델·도구를 선택해 주세요.',
+            'Could not generate the image. Please try again later or select another AI model/provider in Settings.'
+          )
+        );
       }
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  const handleApplyAiPreview = () => {
+    if (!aiPreview || aiLoading) return;
+    onInsertGeneratedImage?.(aiPreview.dataUrl, aiPreview.prompt, aiPreview.usedPrompt);
+    setAiPreview(null);
+    setAiError(null);
+    setAiPrompt('');
+    setAiOpen(false);
+  };
+
+  const handleCancelAiPreview = () => {
+    if (aiLoading) return;
+    setAiPreview(null);
+    setAiError(null);
+    setAiSavedToLibrary(false);
+  };
+
+  const handleSaveAiPreviewToLibrary = async () => {
+    if (!aiPreview || aiLoading || aiSavingToLibrary || aiSavedToLibrary) return;
+    setAiSavingToLibrary(true);
+    try {
+      const label = aiPreview.prompt.length > 22 ? `${aiPreview.prompt.slice(0, 22)}...` : aiPreview.prompt;
+      await addLibraryImage(`AI: ${label}`, aiPreview.dataUrl);
+      setAiSavedToLibrary(true);
+      onNotify?.(tr('이미지 보관함에 저장했습니다.', 'Saved to Image Library.'));
+    } catch (err) {
+      console.error('[AI Image Library]', err);
+      onNotify?.(
+        tr('이미지 보관함 저장에 실패했습니다.', 'Failed to save to Image Library.')
+      );
+    } finally {
+      setAiSavingToLibrary(false);
     }
   };
   const [lassoMenuOpen, setLassoMenuOpen] = useState(false);
@@ -351,7 +562,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
       setPenMenuOpen(false);
       setShapeMenuOpen(false);
       setImageMenuOpen(false);
-      if (!aiLoading) setAiOpen(false);
+      if (!aiLoading && !aiPreview) setAiOpen(false);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -360,7 +571,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
         setPenMenuOpen(false);
         setShapeMenuOpen(false);
         setImageMenuOpen(false);
-        if (!aiLoading) setAiOpen(false);
+        if (!aiLoading && !aiPreview) setAiOpen(false);
       }
     };
     const closeMenu = () => {
@@ -369,7 +580,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
       setPenMenuOpen(false);
       setShapeMenuOpen(false);
       setImageMenuOpen(false);
-      if (!aiLoading) setAiOpen(false);
+      if (!aiLoading && !aiPreview) setAiOpen(false);
     };
     window.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -379,7 +590,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', closeMenu);
     };
-  }, [lassoMenuOpen, marqueeMenuOpen, penMenuOpen, shapeMenuOpen, aiOpen, aiLoading, imageMenuOpen]);
+  }, [lassoMenuOpen, marqueeMenuOpen, penMenuOpen, shapeMenuOpen, aiOpen, aiLoading, aiPreview, imageMenuOpen]);
 
   const currentLassoOption = LASSO_OPTIONS.find((opt) => opt.id === lastLassoTool) || LASSO_OPTIONS[0];
   const isLassoActive = activeTool === 'lasso' || activeTool === 'polygonalLasso';
@@ -397,7 +608,7 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
     if (except !== 'pen') setPenMenuOpen(false);
     if (except !== 'shape') setShapeMenuOpen(false);
     if (except !== 'image') setImageMenuOpen(false);
-    if (except !== 'ai' && !aiLoading) setAiOpen(false);
+    if (except !== 'ai' && !aiLoading && !aiPreview) setAiOpen(false);
   };
 
   const handleToggleShapeMenu = () => {
@@ -755,137 +966,453 @@ export const LeftToolRail: React.FC<LeftToolRailProps> = ({
       {aiOpen && (
         <div
           ref={aiMenuRef}
-          role="dialog"
           style={{
             position: 'fixed',
-            top: aiMenuPos.top,
+            top: aiPreview || aiHistoryOpen ? Math.max(12, Math.min(aiMenuPos.top, window.innerHeight - 460)) : aiMenuPos.top,
             left: aiMenuPos.left,
             zIndex: 920,
-            background: 'var(--bg-panel)',
-            border: '1px solid var(--border)',
-            borderRadius: 12,
-            padding: 14,
             display: 'flex',
-            flexDirection: 'column',
-            gap: 11,
-            width: 440,
+            flexDirection: 'row',
+            alignItems: 'stretch',
             maxWidth: 'calc(100vw - 84px)',
-            boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Sparkles size={16} color="var(--accent)" />
-              <span style={{ fontSize: 15, fontWeight: 700 }}>{tr('AI 이미지 생성', 'AI Image Generation')}</span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-icon btn-sm"
-              title={tr('AI 도구 설정 열기', 'Open AI Provider Settings')}
-              onClick={() => {
-                setAiOpen(false);
-                onOpenAiSettings?.();
-              }}
-            >
-              <Settings size={14} />
-            </button>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-muted)' }}>
-            <span>{tr('사용 도구', 'Provider')}</span>
-            <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-              {tr(activeProviderMeta.labelKo, activeProviderMeta.labelEn)} ({tr(activeProviderMeta.badgeKo, activeProviderMeta.badgeEn)})
-            </span>
-          </div>
-          <div className={`ai-prompt-wrap ${aiLoading ? 'is-generating' : ''}`}>
-            <textarea
-              ref={aiInputRef}
-              className="input"
-              rows={3}
-              value={aiPrompt}
-              disabled={aiLoading}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleGenerateAi();
-                } else if (e.key === 'Escape') {
+          <div
+            role="dialog"
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border)',
+              borderRadius: 12,
+              padding: 14,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 11,
+              width: 440,
+              maxWidth: aiPreview ? 'min(440px, 50vw)' : 'calc(100vw - 84px)',
+              flexShrink: 1,
+              boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Sparkles size={16} color="var(--accent)" />
+                <span style={{ fontSize: 15, fontWeight: 700 }}>{tr('AI 이미지 생성', 'AI Image Generation')}</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-icon btn-sm"
+                title={tr('AI 도구 설정 열기', 'Open AI Provider Settings')}
+                onClick={() => {
                   setAiOpen(false);
-                }
-              }}
-              placeholder={tr('생성할 이미지 프롬프트를 입력하세요... (Enter: 생성)', 'Describe the image to generate... (Enter to submit)')}
-              style={{ width: '100%', resize: 'none', lineHeight: 1.5, fontSize: 14, padding: '10px 12px', display: 'block' }}
-            />
-            {aiLoading && (
-              <div className="ai-aurora-overlay" aria-live="polite">
-                <div className="ai-aurora-content">
-                  <Sparkles size={18} />
-                  <span style={{ fontSize: 14, fontWeight: 700, letterSpacing: 0.2 }}>
-                    {tr('AI 이미지 생성 중...', 'Generating AI Image...')}
-                  </span>
-                  <span style={{ fontSize: 13, fontFamily: 'var(--font-mono)', opacity: 0.94 }}>
-                    {aiElapsedSec.toFixed(1)}s
-                  </span>
+                  onOpenAiSettings?.();
+                }}
+              >
+                <Settings size={14} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-muted)' }}>
+              <span>{tr('사용 도구', 'Provider')}</span>
+              <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                {tr(activeProviderMeta.labelKo, activeProviderMeta.labelEn)} ({tr(activeProviderMeta.badgeKo, activeProviderMeta.badgeEn)})
+              </span>
+            </div>
+            <div className={`ai-prompt-wrap ${aiLoading ? 'is-generating' : ''}`}>
+              <textarea
+                ref={aiInputRef}
+                className="input"
+                rows={3}
+                value={aiPrompt}
+                disabled={aiLoading}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleGenerateAi();
+                  } else if (e.key === 'Escape' && !aiLoading && !aiPreview) {
+                    setAiOpen(false);
+                  }
+                }}
+                placeholder={tr('생성할 이미지 프롬프트를 입력하세요... (Enter: 생성)', 'Describe the image to generate... (Enter to submit)')}
+                style={{ width: '100%', resize: 'none', lineHeight: 1.5, fontSize: 14, padding: '10px 12px', display: 'block' }}
+              />
+              {aiLoading && (
+                <div className="ai-aurora-overlay" aria-live="polite">
+                  <div className="ai-aurora-content">
+                    <Sparkles size={18} />
+                    <span style={{ fontSize: 14, fontWeight: 700, letterSpacing: 0.2 }}>
+                      {tr('AI 이미지 생성 중...', 'Generating AI Image...')}
+                    </span>
+                    <span style={{ fontSize: 13, fontFamily: 'var(--font-mono)', opacity: 0.94 }}>
+                      {aiElapsedSec.toFixed(1)}s
+                    </span>
+                  </div>
                 </div>
+              )}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${supportedAspects.length}, 1fr)`, gap: 6 }}>
+              {supportedAspects.map((id) => {
+                const meta = AI_ASPECT_META[id];
+                const active = aiAspect === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`btn btn-sm ${active ? 'btn-active' : ''}`}
+                    title={tr(meta.hintKo, meta.hintEn)}
+                    style={{
+                      fontSize: 12.5,
+                      height: 36,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                    }}
+                    disabled={aiLoading}
+                    onClick={() => setAiAspect(id)}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        display: 'inline-block',
+                        width: meta.w,
+                        height: meta.h,
+                        borderRadius: 2,
+                        border: '1.5px solid currentColor',
+                        background: active ? 'currentColor' : 'transparent',
+                        opacity: active ? 0.9 : 0.72,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span>{id}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {aiError && (
+              <div style={{ fontSize: 13, color: 'var(--status-red)', lineHeight: 1.45, wordBreak: 'break-word' }}>
+                {aiError}
               </div>
             )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className={`btn ${aiHistoryOpen ? 'btn-active' : ''}`}
+                style={{
+                  height: 36,
+                  padding: '0 12px',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+                onClick={() => setAiHistoryOpen((prev) => !prev)}
+                aria-expanded={aiHistoryOpen}
+              >
+                <History size={14} />
+                {tr('프롬프트 사용 목록', 'Prompt History')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1, height: 36, fontSize: 14, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                disabled={aiLoading || !aiPrompt.trim()}
+                onClick={() => handleGenerateAi()}
+              >
+                <Sparkles size={13} />
+                {aiLoading
+                  ? tr(`이미지 생성 중... (${aiElapsedSec.toFixed(1)}초)`, `Generating... (${aiElapsedSec.toFixed(1)}s)`)
+                  : tr('이미지 생성', 'Generate Image')}
+              </button>
+            </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${supportedAspects.length}, 1fr)`, gap: 6 }}>
-            {supportedAspects.map((id) => {
-              const meta = AI_ASPECT_META[id];
-              const active = aiAspect === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className={`btn btn-sm ${active ? 'btn-active' : ''}`}
-                  title={tr(meta.hintKo, meta.hintEn)}
+
+          <div
+            className={`ai-history-drawer ${aiHistoryOpen ? 'is-open' : ''}`}
+            aria-hidden={!aiHistoryOpen}
+          >
+            <div className="ai-history-drawer-inner">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <History size={15} color="var(--accent)" />
+                  <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap' }}>
+                    {tr('프롬프트 사용 목록', 'Prompt History')}
+                  </span>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                    {aiPromptHistory.length}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  {aiPromptHistory.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+                      onClick={handleClearPromptHistory}
+                      title={tr('모든 프롬프트 기록 삭제', 'Clear all prompt history')}
+                    >
+                      {tr('전체 삭제', 'Clear')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-sm"
+                    style={{ width: 26, height: 26 }}
+                    onClick={() => setAiHistoryOpen(false)}
+                    title={tr('닫기', 'Close')}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              </div>
+
+              {aiPromptHistory.length === 0 ? (
+                <div
                   style={{
-                    fontSize: 12.5,
-                    height: 36,
-                    display: 'inline-flex',
+                    flex: 1,
+                    minHeight: 0,
+                    display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: 6,
+                    fontSize: 12.5,
+                    color: 'var(--text-muted)',
+                    textAlign: 'center',
+                    padding: '16px 10px',
+                    borderRadius: 8,
+                    border: '1px dashed var(--border)',
                   }}
-                  disabled={aiLoading}
-                  onClick={() => setAiAspect(id)}
                 >
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      display: 'inline-block',
-                      width: meta.w,
-                      height: meta.h,
-                      borderRadius: 2,
-                      border: '1.5px solid currentColor',
-                      background: active ? 'currentColor' : 'transparent',
-                      opacity: active ? 0.9 : 0.72,
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span>{id}</span>
-                </button>
-              );
-            })}
+                  {tr('저장된 프롬프트가 없습니다.', 'No saved prompts yet.')}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    flex: 1,
+                    minHeight: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    overflowY: 'auto',
+                    paddingRight: 2,
+                  }}
+                >
+                  {aiPromptHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      role="button"
+                      tabIndex={0}
+                      className="ai-history-item"
+                      onClick={() => handleSelectPromptHistory(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectPromptHistory(item);
+                        }
+                      }}
+                      title={tr('클릭해서 프롬프트 불러오기', 'Click to reuse prompt')}
+                    >
+                      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <span
+                          style={{
+                            fontSize: 12.5,
+                            lineHeight: 1.45,
+                            wordBreak: 'break-word',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 3,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {item.text}
+                        </span>
+                        {item.aspectRatio && (
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                            {item.aspectRatio}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-sm"
+                        style={{ width: 24, height: 24, flexShrink: 0, opacity: 0.78 }}
+                        title={tr('삭제', 'Delete')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeletePromptHistory(item.id);
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-          {aiError && (
-            <div style={{ fontSize: 13, color: 'var(--status-red)', lineHeight: 1.45, wordBreak: 'break-word' }}>
-              {aiError}
+
+          {aiPreview && (
+            <div
+              role="dialog"
+              aria-label={tr('AI 이미지 미리보기', 'AI Image Preview')}
+              style={{
+                alignSelf: 'flex-start',
+                marginLeft: 10,
+                background: 'var(--bg-panel)',
+                border: '1px solid var(--border)',
+                borderRadius: 12,
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                width: 420,
+                maxWidth: 'min(420px, 46vw)',
+                maxHeight: 'calc(100vh - 24px)',
+                flexShrink: 1,
+                boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <ImageIcon size={16} color="var(--accent)" />
+                  <span style={{ fontSize: 15, fontWeight: 700 }}>{tr('미리보기', 'Preview')}</span>
+                </div>
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    color: 'var(--text-muted)',
+                    background: 'var(--bg-elevated, rgba(255,255,255,0.06))',
+                    border: '1px solid var(--border)',
+                    borderRadius: 6,
+                    padding: '2px 7px',
+                  }}
+                >
+                  {aiPreview.aspectRatio}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  minHeight: 180,
+                  maxHeight: 340,
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                  background: 'rgba(0,0,0,0.22)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                  padding: 6,
+                }}
+              >
+                <img
+                  src={aiPreview.dataUrl}
+                  alt={aiPreview.prompt}
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: 326,
+                    objectFit: 'contain',
+                    borderRadius: 6,
+                    display: 'block',
+                  }}
+                />
+                {aiLoading && (
+                  <div className="ai-aurora-overlay" aria-live="polite">
+                    <div className="ai-aurora-content">
+                      <Sparkles size={18} />
+                      <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                        {tr('다시 생성 중...', 'Regenerating...')}
+                      </span>
+                      <span style={{ fontSize: 12.5, fontFamily: 'var(--font-mono)', opacity: 0.94 }}>
+                        {aiElapsedSec.toFixed(1)}s
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {aiPreview.usedPrompt && aiPreview.usedPrompt !== aiPreview.prompt && (
+                <div
+                  title={aiPreview.usedPrompt}
+                  style={{
+                    fontSize: 12,
+                    color: 'var(--text-muted)',
+                    lineHeight: 1.4,
+                    overflow: 'hidden',
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                  }}
+                >
+                  {aiPreview.usedPrompt}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ flex: 1.2, height: 36, fontSize: 13.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                  disabled={aiLoading}
+                  onClick={handleApplyAiPreview}
+                >
+                  <Check size={14} />
+                  {tr('적용', 'Apply')}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ flex: 1.1, height: 36, fontSize: 13.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                  disabled={aiLoading}
+                  onClick={() => handleGenerateAi(aiPrompt.trim() || aiPreview.prompt)}
+                >
+                  <RefreshCw size={13} />
+                  {tr('다시 생성', 'Regenerate')}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ flex: 0.9, height: 36, fontSize: 13.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                  disabled={aiLoading}
+                  onClick={handleCancelAiPreview}
+                >
+                  <X size={14} />
+                  {tr('취소', 'Cancel')}
+                </button>
+              </div>
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  width: '100%',
+                  height: 34,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+                disabled={aiLoading || aiSavingToLibrary || aiSavedToLibrary}
+                onClick={handleSaveAiPreviewToLibrary}
+              >
+                {aiSavedToLibrary ? <Check size={14} /> : <FolderPlus size={14} />}
+                {aiSavingToLibrary
+                  ? tr('보관함에 추가 중...', 'Adding to Library...')
+                  : aiSavedToLibrary
+                    ? tr('이미지 보관함에 추가됨', 'Added to Image Library')
+                    : tr('이미지 보관함에 추가', 'Add to Image Library')}
+              </button>
             </div>
           )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: '100%', height: 36, fontSize: 14, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-            disabled={aiLoading || !aiPrompt.trim()}
-            onClick={handleGenerateAi}
-          >
-            <Sparkles size={13} />
-            {aiLoading
-              ? tr(`이미지 생성 중... (${aiElapsedSec.toFixed(1)}초)`, `Generating... (${aiElapsedSec.toFixed(1)}s)`)
-              : tr('이미지 생성', 'Generate Image')}
-          </button>
         </div>
       )}
 

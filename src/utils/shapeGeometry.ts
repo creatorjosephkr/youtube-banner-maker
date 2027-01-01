@@ -52,10 +52,12 @@ export function getStarVertices(
   pointsCount = 5,
   innerRatio = 0.45,
   centerOffsetX = 0,
-  centerOffsetY = 0
+  centerOffsetY = 0,
+  outerRatio = 1
 ): Point[] {
   const n = Math.max(3, Math.min(24, Math.round(pointsCount)));
   const ir = Math.max(0.1, Math.min(0.95, innerRatio));
+  const or = Math.max(0.1, Math.min(2.0, outerRatio));
   const rx = width / 2;
   const ry = height / 2;
   const cx = x + rx;
@@ -68,7 +70,7 @@ export function getStarVertices(
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const tOuter = rayCircleDistance(ox, oy, dx, dy);
-    const t = i % 2 === 0 ? tOuter : tOuter * ir;
+    const t = i % 2 === 0 ? tOuter * or : tOuter * ir;
     pts.push({
       x: cx + (ox + t * dx) * rx,
       y: cy + (oy + t * dy) * ry,

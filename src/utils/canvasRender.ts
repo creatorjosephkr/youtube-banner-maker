@@ -1037,7 +1037,8 @@ function drawShapeLayer(
           sides,
           props.starInnerRatio ?? 0.45,
           props.centerOffsetX ?? 0,
-          props.centerOffsetY ?? 0
+          props.centerOffsetY ?? 0,
+          props.starOuterRatio ?? 1
         );
         const outerR = props.cornerRadius > 0 ? props.cornerRadius + expand * 0.5 : 0;
         const innerBase = props.starInnerRadius ?? 0;

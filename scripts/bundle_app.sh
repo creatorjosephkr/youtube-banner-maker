@@ -190,7 +190,11 @@ if [ -z "${SIGN_ID}" ]; then
 fi
 
 if [ -n "${SIGN_ID}" ]; then
-    codesign --force --deep --options runtime --sign "${SIGN_ID}" --identifier "${APP_ID}" "${APP_BUNDLE}" 2>/dev/null || \
+    if [ -f "${RESOURCES}/vision-helper" ]; then
+        codesign --force --options runtime --timestamp --sign "${SIGN_ID}" "${RESOURCES}/vision-helper" 2>/dev/null || \
+        codesign --force --sign "${SIGN_ID}" "${RESOURCES}/vision-helper"
+    fi
+    codesign --force --deep --options runtime --timestamp --sign "${SIGN_ID}" --identifier "${APP_ID}" "${APP_BUNDLE}" 2>/dev/null || \
     codesign --force --deep --sign "${SIGN_ID}" --identifier "${APP_ID}" "${APP_BUNDLE}"
     echo "Signed with identity: ${SIGN_ID}"
 else

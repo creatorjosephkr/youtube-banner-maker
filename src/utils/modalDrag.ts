@@ -58,19 +58,20 @@ export function initDraggableModals(): void {
     if (!header) return;
     if (target.closest(INTERACTIVE_SELECTOR)) return;
 
-    const card = header.closest('.modal-card') as HTMLElement | null;
-    if (!card || card.dataset.noDrag === 'true') return;
+    const dragTarget = (header.closest('[data-modal-drag-group="true"]') ||
+      header.closest('.modal-card')) as HTMLElement | null;
+    if (!dragTarget || dragTarget.dataset.noDrag === 'true') return;
 
     e.preventDefault();
 
-    activeCard = card;
+    activeCard = dragTarget;
     startMouseX = e.clientX;
     startMouseY = e.clientY;
-    baseX = Number(card.dataset.dragX || '0') || 0;
-    baseY = Number(card.dataset.dragY || '0') || 0;
-    startRect = card.getBoundingClientRect();
+    baseX = Number(dragTarget.dataset.dragX || '0') || 0;
+    baseY = Number(dragTarget.dataset.dragY || '0') || 0;
+    startRect = dragTarget.getBoundingClientRect();
 
-    card.classList.add('is-dragging');
+    dragTarget.classList.add('is-dragging');
     document.body.classList.add('modal-dragging');
 
     window.addEventListener('mousemove', onMouseMove);
@@ -83,12 +84,13 @@ export function initDraggableModals(): void {
     if (!target) return;
     const header = target.closest('.modal-header') as HTMLElement | null;
     if (!header || target.closest(INTERACTIVE_SELECTOR)) return;
-    const card = header.closest('.modal-card') as HTMLElement | null;
-    if (!card || card.dataset.noDrag === 'true') return;
+    const dragTarget = (header.closest('[data-modal-drag-group="true"]') ||
+      header.closest('.modal-card')) as HTMLElement | null;
+    if (!dragTarget || dragTarget.dataset.noDrag === 'true') return;
 
-    card.dataset.dragX = '0';
-    card.dataset.dragY = '0';
-    card.style.transform = '';
+    dragTarget.dataset.dragX = '0';
+    dragTarget.dataset.dragY = '0';
+    dragTarget.style.transform = '';
   };
 
   window.addEventListener('mousedown', onMouseDown, true);

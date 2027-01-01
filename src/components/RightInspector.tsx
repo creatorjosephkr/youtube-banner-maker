@@ -1437,6 +1437,31 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         {layer.props.kind === 'star' && (
                           <div className="slider-row">
                             <div className="slider-header">
+                              <span>{tr('꼭지점 거리', 'Vertex Distance')}</span>
+                              <EditableNumberInput
+                                value={Math.round((layer.props.starOuterRatio ?? 1) * 100)}
+                                min={10}
+                                max={200}
+                                style={{ width: 52, padding: '2px 4px', fontSize: 12.5 }}
+                                onCommit={(val) =>
+                                  onUpdateLayer(layer.id, { props: { ...layer.props, starOuterRatio: Math.max(0.1, Math.min(2.0, val / 100)) } }, true)
+                                }
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={10}
+                              max={200}
+                              value={Math.round((layer.props.starOuterRatio ?? 1) * 100)}
+                              onChange={(e) =>
+                                onUpdateLayer(layer.id, { props: { ...layer.props, starOuterRatio: Number(e.target.value) / 100 } })
+                              }
+                            />
+                          </div>
+                        )}
+                        {layer.props.kind === 'star' && (
+                          <div className="slider-row">
+                            <div className="slider-header">
                               <span>{tr('안쪽 비율', 'Inner Ratio')}</span>
                               <EditableNumberInput
                                 value={Math.round((layer.props.starInnerRatio ?? 0.45) * 100)}

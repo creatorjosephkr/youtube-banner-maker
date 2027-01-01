@@ -276,6 +276,7 @@ export interface ShapeLayerProps {
   brushStyle?: BrushStyle; // brush nib/texture preset
   sides?: number;         // polygon/triangle vertex count (3..24) or star point count (3..24)
   starInnerRatio?: number; // inner valley radius ratio for star (0.1..0.95)
+  starOuterRatio?: number; // outer vertex distance ratio from center for star (0.1..2.0, default 1.0)
   starInnerRadius?: number; // optional separate corner radius for star inner valleys (defaults to cornerRadius)
   centerOffsetX?: number; // normalized center offset -0.8..0.8 for distorted polygon/star
   centerOffsetY?: number; // normalized center offset -0.8..0.8 for distorted polygon/star

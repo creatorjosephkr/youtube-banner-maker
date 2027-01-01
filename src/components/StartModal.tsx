@@ -710,6 +710,7 @@ export const StartModal: React.FC<StartModalProps> = ({
       }}
     >
       <div
+        data-modal-drag-group="true"
         style={{
           display: 'flex',
           alignItems: 'stretch',
@@ -859,6 +860,19 @@ export const StartModal: React.FC<StartModalProps> = ({
                     </div>
                   </div>
                 </div>
+              </div>
+              <div className="modal-footer" style={{ flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    onOpenRecent(shownRecentPreview.path);
+                    onClose();
+                  }}
+                >
+                  {tr('프로젝트 열기', 'Open Project')}
+                </button>
               </div>
             </div>
           )}

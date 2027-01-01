@@ -925,6 +925,7 @@ export default function App() {
           cornerRadius: kind === 'rectangle' ? 16 : 0,
           sides: kind === 'triangle' ? 3 : kind === 'star' ? 5 : undefined,
           starInnerRatio: kind === 'star' ? 0.45 : undefined,
+          starOuterRatio: kind === 'star' ? 1 : undefined,
           starInnerRadius: kind === 'star' ? 0 : undefined,
           centerOffsetX: kind === 'triangle' || kind === 'star' ? 0 : undefined,
           centerOffsetY: kind === 'triangle' || kind === 'star' ? 0 : undefined,
@@ -2467,6 +2468,7 @@ export default function App() {
             setSettingsInitialTab('ai');
             setSettingsOpen(true);
           }}
+          onNotify={notify}
           onSelectTool={(tool) => {
             setPendingClipart(null);
             setActiveTool(tool);
