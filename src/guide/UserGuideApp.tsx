@@ -27,13 +27,34 @@ import {
   Sun,
   Type,
   X,
+  Youtube,
   type LucideIcon,
 } from 'lucide-react';
 import appIcon from '../assets/app-icon.png';
+import step1Img from '../assets/guide/step-1.jpg';
+import step2Img from '../assets/guide/step-2.jpg';
+import step3Img from '../assets/guide/step-3.jpg';
+import step4Img from '../assets/guide/step-4.jpg';
+import step5Img from '../assets/guide/step-5.jpg';
+import step6Img from '../assets/guide/step-6.jpg';
 import { getPlatformInfo, isTauri, loadSettings } from '../services/tauriBridge';
-import { GUIDE_CHAPTERS, QUICKSTART_STEPS, type GuideChapter } from './guideData';
+import {
+  BANNER_WORKFLOW_STEPS,
+  GUIDE_CHAPTERS,
+  type GuideChapter,
+  type GuideImageKey,
+} from './guideData';
 import { SafeZoneInteractiveDiagram, WorkspaceInteractiveDiagram } from './GuideDiagrams';
 import './guide.css';
+
+const GUIDE_IMAGES: Record<GuideImageKey, string> = {
+  'step-1': step1Img,
+  'step-2': step2Img,
+  'step-3': step3Img,
+  'step-4': step4Img,
+  'step-5': step5Img,
+  'step-6': step6Img,
+};
 
 const CHAPTER_ICONS: Record<GuideChapter['icon'], LucideIcon> = {
   rocket: Rocket,
@@ -44,6 +65,7 @@ const CHAPTER_ICONS: Record<GuideChapter['icon'], LucideIcon> = {
   pen: PenTool,
   layers: Layers,
   download: Download,
+  youtube: Youtube,
 };
 
 interface SearchHit {
@@ -461,12 +483,12 @@ export const UserGuideApp: React.FC = () => {
                   {tr('아트마루(ArtMaru) 공식 사용 가이드', 'ArtMaru(아트마루) Official Guide')}
                 </span>
                 <h1 className="guide-hero-title">
-                  {tr('유튜브 배너, 3분 만에 전문가처럼 완성하세요', 'Create Pro YouTube Banners in Minutes')}
+                  {tr('유튜브 배너 & 프로필, 누구나 쉽게 완성하세요', 'Create Pro YouTube Banners & Profiles Easily')}
                 </h1>
                 <p className="guide-hero-desc">
                   {tr(
-                    '이 창을 메인 앱 옆에 띄워두고 단계별로 따라 해보세요. 상단의 [항상 위] 버튼을 켜면 작업 중에도 가이드가 가려지지 않습니다.',
-                    'Keep this window open beside ArtMaru and follow along step by step. Toggle [Pin] in the header to keep it always on top.'
+                    '배너(2560×1440)와 프로필(800×800) 제작 과정을 이미지와 함께 단계별로 따라 해보세요. 상단 [항상 위] 버튼을 켜면 작업 중에도 가이드 창이 가려지지 않습니다.',
+                    'Follow the illustrated step-by-step guide for YouTube banners (2560×1440) and profile photos (800×800). Toggle [Pin] in the header to keep it on top while working.'
                   )}
                 </p>
                 <div className="guide-hero-actions">
@@ -489,22 +511,49 @@ export const UserGuideApp: React.FC = () => {
                 </div>
               </div>
 
-              {/* 4-step workflow */}
+              {/* 6-step illustrated workflow */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <h2 className="guide-section-h2">
-                  {tr('4단계 기본 워크플로우', '4-Step Banner Workflow')}
-                </h2>
-                <div className="guide-quickstart-grid">
-                  {QUICKSTART_STEPS.map((st) => (
+                <div className="guide-workflow-header">
+                  <h2 className="guide-section-h2">
+                    {tr('배너 제작 기본 과정 — 6단계 따라하기', 'Banner Creation — 6-Step Walkthrough')}
+                  </h2>
+                  <span className="guide-workflow-sub">
+                    {tr('카드를 클릭하면 해당 단계의 상세 가이드로 이동합니다', 'Click any card to open its detailed guide')}
+                  </span>
+                </div>
+                <div className="guide-workflow-grid">
+                  {BANNER_WORKFLOW_STEPS.map((st) => (
                     <button
                       key={st.num}
                       type="button"
-                      className="guide-step-card"
-                      onClick={() => navigateTo(st.chapterId)}
+                      className="guide-workflow-card"
+                      onClick={() => navigateTo(st.chapterId, st.sectionId)}
                     >
-                      <span className="guide-step-num">{st.num}</span>
-                      <span className="guide-step-title">{isKo ? st.title.ko : st.title.en}</span>
-                      <span className="guide-step-desc">{isKo ? st.desc.ko : st.desc.en}</span>
+                      <div className="guide-workflow-thumb">
+                        <img
+                          src={GUIDE_IMAGES[st.image]}
+                          alt={isKo ? st.title.ko : st.title.en}
+                        />
+                        <span className="guide-workflow-num">{st.num}</span>
+                      </div>
+                      <div className="guide-workflow-body">
+                        <span className="guide-workflow-title">
+                          {isKo ? st.title.ko : st.title.en}
+                          {st.optional && (
+                            <span className="guide-workflow-tag">
+                              {tr('선택', 'Optional')}
+                            </span>
+                          )}
+                          {st.isTip && (
+                            <span className="guide-workflow-tag tip">
+                              {tr('팁', 'Tip')}
+                            </span>
+                          )}
+                        </span>
+                        <span className="guide-workflow-desc">
+                          {isKo ? st.desc.ko : st.desc.en}
+                        </span>
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -584,6 +633,21 @@ export const UserGuideApp: React.FC = () => {
                       {isKo ? p.ko : p.en}
                     </p>
                   ))}
+
+                  {sec.image && (
+                    <figure className="guide-figure">
+                      <img
+                        src={GUIDE_IMAGES[sec.image]}
+                        alt={isKo ? sec.title.ko : sec.title.en}
+                        className="guide-figure-img"
+                      />
+                      {sec.imageCaption && (
+                        <figcaption className="guide-figure-caption">
+                          {isKo ? sec.imageCaption.ko : sec.imageCaption.en}
+                        </figcaption>
+                      )}
+                    </figure>
+                  )}
 
                   {sec.diagram === 'workspace' && <WorkspaceInteractiveDiagram isKo={isKo} />}
                   {sec.diagram === 'safe-zone' && <SafeZoneInteractiveDiagram isKo={isKo} />}
